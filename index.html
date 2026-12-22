@@ -1843,6 +1843,296 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
 
   root.SLD_BASIS = { map: M, attach: attach };
 })(typeof window !== 'undefined' ? window : this);
+
+/* حساب الحمل الحراري — طريقة ASHRAE/Carrier (توصيل CLTD + شمس CLF + أشخاص + إضاءة + أجهزة + تهوية)
+   القيم معاملات مبسطة للتصميم المبدئي؛ الجداول الكاملة في ASHRAE Fundamentals (ch.18) وCarrier Handbook. */
+(function (root) {
+  var TR_W = 3517;          /* 1 TR = 3517 W */
+  var BTU_PER_W = 3.412;
+
+  /* U-values شائعة (W/m²·K) */
+  var U = {
+    wall: { brick: 1.6, block: 2.0, insulated: 0.7, curtain: 1.8 },
+    roof: { concrete: 1.5, insulated: 0.5, metal: 2.2, exposed: 1.0 },
+    glass: { single: 5.8, double: 2.8, lowE: 1.8 }
+  };
+  /* CLTD مبسط (K) حسب الاتجاه — ASHRAE CLTD/SCL/CLF مبسّط */
+  var CLTD_WALL = { N: 8, E: 14, S: 12, W: 16 };
+  var CLTD_ROOF = 20;       /* سقف مكشوف صيفاً */
+  var CLTD_FLOOR = 2;       /* أرضية فوق جراج/أرض */
+  /* إشعاع شمسي ذروة تقديري على الزجاج (W/m²) — القاهرة ~30° شمال */
+  var SOLAR = { N: 250, E: 550, S: 450, W: 600 };
+  var SHGC = { single: 0.86, double: 0.70, lowE: 0.40 };
+  /* أشخاص: محسوس/كامن (W) */
+  var PEOPLE = {
+    seated: { s: 75, l: 55, label: 'جالس (مكتب)', labelEn: 'Seated (office)' },
+    standing: { s: 80, l: 60, label: 'واقف (معمل/محل)', labelEn: 'Standing (shop/lab)' },
+    light: { s: 100, l: 80, label: 'عمل خفيف', labelEn: 'Light work' },
+    sport: { s: 210, l: 140, label: 'رياضة/مجهود', labelEn: 'Sport / heavy' }
+  };
+  var ACTIVITY_KEYS = ['seated', 'standing', 'light', 'sport'];
+
+  function defaults() {
+    return {
+      name: 'غرفة 1',
+      L: 6, W: 5, H: 2.8,
+      orient: 'W',
+      exposed: 50,                 /* % من الحوائط مكشوفة للشمس */
+      wallType: 'brick', roofType: 'concrete',
+      glassA: 4, glassType: 'single', glassOrient: 'W', shading: 1.0,
+      people: 4, activity: 'seated',
+      lightWm2: 12, equipW: 500,
+      ach: 1.0,                    /* تسريب */
+      ventLs: 10                   /* هواء خارجي لكل شخص */
+    };
+  }
+
+  function calcRoom(r) {
+    var A = r.L * r.W;
+    var per = 2 * (r.L + r.W);
+    var vol = A * r.H;
+    var uWall = U.wall[r.wallType] || 1.6;
+    var uRoof = U.roof[r.roofType] || 1.5;
+    var uGlass = U.glass[r.glassType] || 5.8;
+    var shgc = SHGC[r.glassType] || 0.86;
+
+    var wallArea = per * r.H * (r.exposed / 100) - r.glassA * (r.exposed / 100);
+    if (wallArea < 0) wallArea = 0;
+    var qWall = uWall * wallArea * (CLTD_WALL[r.orient] || 12);
+    var qRoof = uRoof * A * CLTD_ROOF;
+    var qFloor = 0.5 * A * CLTD_FLOOR;                       /* أرضية على الأرض شبه معزولة */
+    var qGlassCond = uGlass * r.glassA * 8;                  /* ΔT تصميمي 8 K */
+    var qGlassSolar = r.glassA * shgc * (SOLAR[r.glassOrient] || 450) * (r.shading || 1);
+    var act = PEOPLE[r.activity] || PEOPLE.seated;
+    var qPeopleS = act.s * r.people;
+    var qPeopleL = act.l * r.people;
+    var qLight = r.lightWm2 * A;
+    var qEquip = r.equipW;
+
+    var ventLs = r.people * r.ventLs + (r.ach * vol) / 3.6;   /* لتر/ث */
+    var qVentS = 1.2 * ventLs * 8;                            /* 1.2×l/s×ΔT(8K) */
+    var qVentL = 23.5 * ventLs;                               /* كامن عند Δw = 0.008 */
+
+    var sens = qWall + qRoof + qFloor + qGlassCond + qGlassSolar + qPeopleS + qLight + qEquip + qVentS;
+    var lat = qPeopleL + qVentL;
+    var tot = sens + lat;
+    var cfm = (sens * BTU_PER_W) / (1.08 * 20);               /* ΔT = 20 °F (11 K) */
+
+    return {
+      A: A, vol: vol, wallArea: wallArea,
+      qWall: qWall, qRoof: qRoof, qFloor: qFloor,
+      qGlassCond: qGlassCond, qGlassSolar: qGlassSolar,
+      qPeopleS: qPeopleS, qPeopleL: qPeopleL,
+      qLight: qLight, qEquip: qEquip,
+      qVentS: qVentS, qVentL: qVentL, ventLs: ventLs,
+      sens: sens, lat: lat, tot: tot,
+      btu: tot * BTU_PER_W, tr: tot / TR_W,
+      shr: tot > 0 ? sens / tot : 0, cfm: cfm
+    };
+  }
+
+  function totals(rooms) {
+    var t = { sens: 0, lat: 0, tot: 0, btu: 0, tr: 0, cfm: 0, n: 0 };
+    (rooms || []).forEach(function (r) {
+      var c = calcRoom(r);
+      t.sens += c.sens; t.lat += c.lat; t.tot += c.tot; t.btu += c.btu; t.tr += c.tr; t.cfm += c.cfm; t.n++;
+    });
+    t.shr = t.tot > 0 ? t.sens / t.tot : 0;
+    return t;
+  }
+
+  root.SLD_LOAD = {
+    defaults: defaults, calcRoom: calcRoom, totals: totals,
+    U: U, CLTD_WALL: CLTD_WALL, CLTD_ROOF: CLTD_ROOF, SOLAR: SOLAR, SHGC: SHGC,
+    PEOPLE: PEOPLE, ACTIVITY_KEYS: ACTIVITY_KEYS, TR_W: TR_W
+  };
+})(typeof window !== 'undefined' ? window : this);
+
+/* ---------- واجهة تبويب حساب الحمل ---------- */
+(function (root) {
+  var L = root.SLD_LOAD;
+  if (!L) return;
+
+  function num(v, d) { var x = parseFloat(v); return isFinite(x) ? x : d; }
+
+  function roomRow(r, i, lang) {
+    var c = L.calcRoom(r);
+    return '<tr><td class="name">' + r.name + '</td>' +
+      '<td class="num"><span class="ltr">' + c.A.toFixed(0) + '</span></td>' +
+      '<td class="num"><span class="ltr">' + (c.sens * 3.412).toFixed(0) + '</span></td>' +
+      '<td class="num"><span class="ltr">' + (c.lat * 3.412).toFixed(0) + '</span></td>' +
+      '<td class="num"><span class="ltr">' + c.btu.toFixed(0) + '</span></td>' +
+      '<td class="num"><span class="ltr">' + c.tr.toFixed(2) + '</span></td>' +
+      '<td class="num"><span class="ltr">' + c.cfm.toFixed(0) + '</span></td>' +
+      '<td><button class="btn tiny" data-del="' + i + '" type="button">x</button></td></tr>';
+  }
+
+  function render(host, state, lang, H) {
+    var tt = H.tt, esc = H.esc;
+    if (!state.mech.rooms) state.mech.rooms = [];
+    var rooms = state.mech.rooms;
+    var r = state.mech.roomDraft || (state.mech.roomDraft = L.defaults());
+    var t = L.totals(rooms);
+    var rerender = function () { render(document.getElementById('mechHost'), state, lang, H); };
+
+    var orientOpts = function (sel) {
+      return [['N', tt('شمال', 'North')], ['E', tt('شرق', 'East')], ['S', tt('جنوب', 'South')], ['W', tt('غرب', 'West')]]
+        .map(function (o) { return '<option value="' + o[0] + '"' + (sel === o[0] ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('');
+    };
+    var opt = function (list, sel) {
+      return list.map(function (o) { return '<option value="' + o[0] + '"' + (sel === o[0] ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('');
+    };
+
+    var wallOpts = [['brick', tt('طوب 1.6', 'Brick 1.6')], ['block', tt('بلوك 2.0', 'Block 2.0')], ['insulated', tt('معزول 0.7', 'Insulated 0.7')], ['curtain', tt('واجهة زجاج 1.8', 'Curtain 1.8')]];
+    var roofOpts = [['concrete', tt('خرسانة 1.5', 'Concrete 1.5')], ['insulated', tt('معزول 0.5', 'Insulated 0.5')], ['exposed', tt('سقف مكشوف 1.0', 'Exposed 1.0')], ['metal', tt('صاج 2.2', 'Metal 2.2')]];
+    var glassOpts = [['single', tt('مفرد U 5.8', 'Single 5.8')], ['double', tt('مزدوج U 2.8', 'Double 2.8')], ['lowE', tt('Low-E U 1.8', 'Low-E 1.8')]];
+    var actOpts = L.ACTIVITY_KEYS.map(function (k) { return [k, tt(L.PEOPLE[k].label, L.PEOPLE[k].labelEn)]; });
+
+    var form = '<div class="qgrid">' +
+      '<label class="f"><span>' + tt('اسم الغرفة', 'Room name') + '</span><input id="ld-name" type="text" value="' + esc(r.name) + '"></label>' +
+      '<label class="f"><span>' + tt('الطول م', 'Length m') + '</span><input id="ld-L" type="number" min="1" step="0.1" value="' + r.L + '"></label>' +
+      '<label class="f"><span>' + tt('العرض م', 'Width m') + '</span><input id="ld-W" type="number" min="1" step="0.1" value="' + r.W + '"></label>' +
+      '<label class="f"><span>' + tt('الارتفاع م', 'Height m') + '</span><input id="ld-H" type="number" min="2" step="0.1" value="' + r.H + '"></label>' +
+      '<label class="f"><span>' + tt('اتجاه الواجهة', 'Orientation') + '</span><select id="ld-orient">' + orientOpts(r.orient) + '</select></label>' +
+      '<label class="f"><span>' + tt('نسبة الحوائط المكشوفة %', 'Exposed walls %') + '</span><input id="ld-exp" type="number" min="0" max="100" step="5" value="' + r.exposed + '"></label>' +
+      '<label class="f"><span>' + tt('نوع الحوائط', 'Wall type') + '</span><select id="ld-wall">' + opt(wallOpts, r.wallType) + '</select></label>' +
+      '<label class="f"><span>' + tt('نوع السقف', 'Roof type') + '</span><select id="ld-roof">' + opt(roofOpts, r.roofType) + '</select></label>' +
+      '<label class="f"><span>' + tt('مساحة الزجاج م²', 'Glass area m²') + '</span><input id="ld-glassA" type="number" min="0" step="0.5" value="' + r.glassA + '"></label>' +
+      '<label class="f"><span>' + tt('نوع الزجاج', 'Glass type') + '</span><select id="ld-glassT">' + opt(glassOpts, r.glassType) + '</select></label>' +
+      '<label class="f"><span>' + tt('اتجاه الزجاج', 'Glass orientation') + '</span><select id="ld-glassO">' + orientOpts(r.glassOrient) + '</select></label>' +
+      '<label class="f"><span>' + tt('تظليل (1 = بدون)', 'Shading (1 = none)') + '</span><input id="ld-shade" type="number" min="0.2" max="1" step="0.05" value="' + r.shading + '"></label>' +
+      '<label class="f"><span>' + tt('عدد الأشخاص', 'People') + '</span><input id="ld-ppl" type="number" min="0" step="1" value="' + r.people + '"></label>' +
+      '<label class="f"><span>' + tt('النشاط', 'Activity') + '</span><select id="ld-act">' + opt(actOpts, r.activity) + '</select></label>' +
+      '<label class="f"><span>' + tt('الإضاءة W/m²', 'Lighting W/m²') + '</span><input id="ld-light" type="number" min="0" step="1" value="' + r.lightWm2 + '"></label>' +
+      '<label class="f"><span>' + tt('الأجهزة W', 'Equipment W') + '</span><input id="ld-equip" type="number" min="0" step="50" value="' + r.equipW + '"></label>' +
+      '<label class="f"><span>' + tt('تسريب ACH', 'Infiltration ACH') + '</span><input id="ld-ach" type="number" min="0" max="5" step="0.1" value="' + r.ach + '"></label>' +
+      '<label class="f"><span>' + tt('هواء خارجي l/s للشخص', 'Outdoor air l/s per person') + '</span><input id="ld-vent" type="number" min="0" step="1" value="' + r.ventLs + '"></label>' +
+      '</div>';
+
+    var c = L.calcRoom(r);
+    var brows = [
+      [tt('توصيل حوائط', 'Wall conduction'), 'U x A x CLTD', c.qWall],
+      [tt('توصيل سقف', 'Roof conduction'), 'U x A x CLTD', c.qRoof],
+      [tt('أرضية', 'Floor'), '0.5 x A x CLTD', c.qFloor],
+      [tt('توصيل زجاج', 'Glass conduction'), 'U x A x dT 8K', c.qGlassCond],
+      [tt('شمس عبر الزجاج', 'Solar through glass'), 'A x SHGC x Irr x SC', c.qGlassSolar],
+      [tt('أشخاص محسوس', 'People sensible'), tt('حسب النشاط', 'by activity'), c.qPeopleS],
+      [tt('أشخاص كامن', 'People latent'), tt('حسب النشاط', 'by activity'), c.qPeopleL],
+      [tt('إضاءة', 'Lighting'), 'W/m2 x A', c.qLight],
+      [tt('أجهزة', 'Equipment'), 'W', c.qEquip],
+      [tt('تهوية محسوس', 'Ventilation sensible'), '1.2 x l/s x dT', c.qVentS],
+      [tt('تهوية كامن', 'Ventilation latent'), '23.5 x l/s', c.qVentL]
+    ];
+    var breakdown = '<div class="tablewrap"><table class="res gtbl"><thead><tr><th>' + tt('البند', 'Item') + '</th><th>' + tt('المعادلة', 'Equation') + '</th><th>W</th><th>Btu/h</th></tr></thead><tbody>' +
+      brows.map(function (x) {
+        return '<tr><td data-l="' + tt('البند', 'Item') + '">' + x[0] + '</td><td data-l="' + tt('المعادلة', 'Eq') + '"><span class="ltr">' + x[1] + '</span></td>' +
+          '<td data-l="W" class="num"><span class="ltr">' + x[2].toFixed(0) + '</span></td>' +
+          '<td data-l="Btu/h" class="num"><span class="ltr">' + (x[2] * 3.412).toFixed(0) + '</span></td></tr>';
+      }).join('') +
+      '<tr><td><b>' + tt('محسوس', 'Sensible') + '</b></td><td></td><td class="num"><span class="ltr">' + c.sens.toFixed(0) + '</span></td><td class="num"><span class="ltr">' + (c.sens * 3.412).toFixed(0) + '</span></td></tr>' +
+      '<tr><td><b>' + tt('كامن', 'Latent') + '</b></td><td></td><td class="num"><span class="ltr">' + c.lat.toFixed(0) + '</span></td><td class="num"><span class="ltr">' + (c.lat * 3.412).toFixed(0) + '</span></td></tr>' +
+      '<tr><td><b>' + tt('الإجمالي', 'Total') + '</b></td><td></td><td class="num"><span class="ltr">' + c.tot.toFixed(0) + '</span></td><td class="num"><span class="ltr">' + c.btu.toFixed(0) + '</span></td></tr>' +
+      '</tbody></table></div>';
+
+    var roomsTbl = rooms.length ? '<div class="tablewrap"><table class="res gtbl"><thead><tr><th>' + tt('الغرفة', 'Room') + '</th><th>m²</th><th>' + tt('محسوس Btu/h', 'Sens Btu/h') + '</th><th>' + tt('كامن Btu/h', 'Lat Btu/h') + '</th><th>' + tt('إجمالي Btu/h', 'Total Btu/h') + '</th><th>TR</th><th>CFM</th><th></th></tr></thead><tbody>' +
+      rooms.map(function (x, i) { return roomRow(x, i, lang); }).join('') + '</tbody></table></div>' : '<p class="gsub">' + tt('ضيف غرفة الأول.', 'Add a room first.') + '</p>';
+
+    var totCard = '<div class="qres">' +
+      '<div class="qres-row"><span>' + tt('إجمالي الحمل', 'Total load') + '</span><b><span class="ltr">' + t.btu.toFixed(0) + ' Btu/h</span></b></div>' +
+      '<div class="qres-row"><span>' + tt('بالطن تبريد', 'Tons') + '</span><b><span class="ltr">' + t.tr.toFixed(2) + ' TR</span></b></div>' +
+      '<div class="qres-row"><span>SHR</span><b><span class="ltr">' + t.shr.toFixed(2) + '</span></b></div>' +
+      '<div class="qres-row"><span>' + tt('تصرف الهوا المطلوب', 'Required airflow') + '</span><b><span class="ltr">' + t.cfm.toFixed(0) + ' CFM</span></b></div>' +
+      '<div class="sub">' + tt('CFM = Btu/h محسوس ÷ (1.08 × 20°F)؛ TR = W ÷ 3517', 'CFM = sens Btu/h / (1.08 x 20F); TR = W / 3517') + '</div></div>';
+
+    host.innerHTML = '<div class="chips">' + H.chips() + '</div>' +
+      '<div class="card"><div class="card-head"><h2>' + tt('حساب الحمل الحراري (ASHRAE / Carrier)', 'Cooling load (ASHRAE / Carrier)') + '</h2><div class="spacer"></div>' +
+      '<button class="btn solid" id="ld-add" type="button">' + tt('أضف الغرفة', 'Add room') + '</button></div>' +
+      '<div class="card-body">' + form + '</div></div>' +
+      '<div class="card"><div class="card-head"><h2>' + tt('تفصيل البنود للغرفة الحالية', 'Current room breakdown') + '</h2></div><div class="card-body">' + breakdown + '</div></div>' +
+      '<div class="card"><div class="card-head"><h2>' + tt('الغرف', 'Rooms') + '</h2><div class="spacer"></div>' +
+      '<button class="btn" id="ld-csv" type="button">CSV</button> <button class="btn" id="ld-pdf" type="button">PDF</button> ' +
+      '<button class="btn solid" id="ld-chiller" type="button">' + tt('استخدم في اختيار الشيلر', 'Use for chiller') + '</button></div>' +
+      '<div class="card-body">' + roomsTbl + '</div></div>' +
+      '<div class="card"><div class="card-head"><h2>' + tt('الإجمالي', 'Totals') + '</h2></div><div class="card-body">' + totCard + '</div></div>' +
+      '<p class="disclaimer">' + tt('تقديري للتخطيط المبدئي: معاملات CLTD/CLF و SHGC مبسطة على أساس ASHRAE Fundamentals (ch.18) — الجداول الكاملة والتصميم النهائي ببرنامج حمل معتمد (HAP / Trace 700).', 'Preliminary estimate: CLTD/CLF and SHGC simplified per ASHRAE Fundamentals ch.18 - full tables and final design with certified load software (HAP / Trace 700).') + '</p>';
+
+    function bindNum(id, key) {
+      var el = host.querySelector('#' + id);
+      if (!el) return;
+      el.addEventListener('change', function () {
+        state.mech.roomDraft[key] = num(this.value, state.mech.roomDraft[key]);
+        H.save(); rerender();
+      });
+    }
+    [['ld-L', 'L'], ['ld-W', 'W'], ['ld-H', 'H'], ['ld-exp', 'exposed'], ['ld-glassA', 'glassA'], ['ld-shade', 'shading'], ['ld-ppl', 'people'], ['ld-light', 'lightWm2'], ['ld-equip', 'equipW'], ['ld-ach', 'ach'], ['ld-vent', 'ventLs']].forEach(function (p) { bindNum(p[0], p[1]); });
+
+    var nameEl = host.querySelector('#ld-name');
+    if (nameEl) nameEl.addEventListener('change', function () { state.mech.roomDraft.name = this.value; H.save(); });
+
+    [['ld-orient', 'orient'], ['ld-wall', 'wallType'], ['ld-roof', 'roofType'], ['ld-glassT', 'glassType'], ['ld-glassO', 'glassOrient'], ['ld-act', 'activity']].forEach(function (p) {
+      var el = host.querySelector('#' + p[0]);
+      if (!el) return;
+      el.addEventListener('change', function () {
+        state.mech.roomDraft[p[1]] = this.value;
+        H.save(); rerender();
+      });
+    });
+
+    host.querySelector('#ld-add').addEventListener('click', function () {
+      var d = state.mech.roomDraft;
+      state.mech.rooms.push(JSON.parse(JSON.stringify(d)));
+      state.mech.roomDraft = L.defaults();
+      state.mech.roomDraft.name = tt('غرفة', 'Room') + ' ' + (state.mech.rooms.length + 1);
+      H.save(); rerender();
+    });
+
+    host.querySelectorAll('[data-del]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        state.mech.rooms.splice(parseInt(this.getAttribute('data-del'), 10), 1);
+        H.save(); rerender();
+      });
+    });
+
+    var csvBtn = host.querySelector('#ld-csv');
+    if (csvBtn) csvBtn.addEventListener('click', function () {
+      var lines = ['Room,Area m2,Sensible W,Latent W,Total W,Btu/h,TR,CFM,SHR'];
+      state.mech.rooms.forEach(function (x) {
+        var q = L.calcRoom(x);
+        lines.push([x.name, q.A.toFixed(1), q.sens.toFixed(0), q.lat.toFixed(0), q.tot.toFixed(0), q.btu.toFixed(0), q.tr.toFixed(2), q.cfm.toFixed(0), q.shr.toFixed(2)].join(','));
+      });
+      lines.push(['TOTAL', '', t.sens.toFixed(0), t.lat.toFixed(0), t.tot.toFixed(0), t.btu.toFixed(0), t.tr.toFixed(2), t.cfm.toFixed(0), t.shr.toFixed(2)].join(','));
+      var blob = new Blob(['\ufeff' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'cooling-load.csv';
+      a.click();
+    });
+
+    var pdfBtn = host.querySelector('#ld-pdf');
+    if (pdfBtn) pdfBtn.addEventListener('click', function () {
+      var rows = state.mech.rooms.map(function (x) {
+        var q = L.calcRoom(x);
+        return '<tr><td>' + x.name + '</td><td>' + q.A.toFixed(0) + '</td><td>' + q.sens.toFixed(0) + '</td><td>' + q.lat.toFixed(0) + '</td><td>' + q.btu.toFixed(0) + '</td><td>' + q.tr.toFixed(2) + '</td><td>' + q.cfm.toFixed(0) + '</td></tr>';
+      }).join('');
+      document.getElementById('printArea').innerHTML =
+        '<div class="p-head"><h1>' + tt('حساب الحمل الحراري', 'Cooling load') + '</h1></div>' +
+        '<table><thead><tr><th>Room</th><th>m2</th><th>Sens W</th><th>Lat W</th><th>Btu/h</th><th>TR</th><th>CFM</th></tr></thead><tbody>' + rows +
+        '<tr><td><b>TOTAL</b></td><td></td><td>' + t.sens.toFixed(0) + '</td><td>' + t.lat.toFixed(0) + '</td><td>' + t.btu.toFixed(0) + '</td><td>' + t.tr.toFixed(2) + '</td><td>' + t.cfm.toFixed(0) + '</td></tr></tbody></table>' +
+        '<p style="font-size:9pt">SHR = ' + t.shr.toFixed(2) + ' - CLTD/CLF/SHGC simplified per ASHRAE Fundamentals ch.18. Preliminary estimate.</p>';
+      window.print();
+    });
+
+    var chBtn = host.querySelector('#ld-chiller');
+    if (chBtn) chBtn.addEventListener('click', function () {
+      if (!state.mech.rooms.length) return;
+      state.mech.chillerTr = Math.max(1, Math.round(t.tr));
+      state.mech.tab = 'chiller';
+      H.rerender();
+    });
+  }
+
+  root.SLD_LOAD.render = render;
+})(typeof window !== 'undefined' ? window : this);
 </script>
 <script>/* محتوى الدليل الإرشادي — عربي مصري، عملي، منفصل تمامًا عن الحسابات */
 (function (root) {
@@ -3152,7 +3442,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
           (v ? '<div class="gbox"><div class="gbox-t">' + esc(t('gValues')) + '</div><ul>' + v + '</ul></div>' : '') +
           (mm ? '<div class="gbox warn"><div class="gbox-t">' + esc(t('gMistakes')) + '</div><ul>' + mm + '</ul></div>' : '') + '</div>';
       }).join('');
-      var chipsHtml = '<div class="chips">' + chip('hvac', tt('تكييف', 'HVAC')) + chip('chiller', tt('شيلر', 'Chiller')) + chip('air', tt('تصرف الهوا', 'Airflow')) + chip('chguide', tt('اختيار الشيلر', 'Chiller selection')) + chip('plumb', tt('سباكة', 'Plumbing')) + chip('fire', tt('حريق', 'Fire fighting')) + '</div>';
+      var chipsHtml = '<div class="chips">' + chip('hvac', tt('تكييف', 'HVAC')) + chip('chiller', tt('شيلر', 'Chiller')) + chip('air', tt('تصرف الهوا', 'Airflow')) + chip('chguide', tt('اختيار الشيلر', 'Chiller selection')) + chip('plumb', tt('سباكة', 'Plumbing')) + chip('fire', tt('حريق', 'Fire fighting')) + chip('load', tt('حساب الحمل', 'Cooling load')) + '</div>';
       document.getElementById('mechHost').innerHTML = chipsHtml +
         '<div class="card"><div class="card-head"><h2>' + esc(G.title) + '</h2><div class="spacer"></div>' +
         '<button class="btn solid" id="cgPdf" type="button">' + esc(t('pdf')) + '</button></div>' +
@@ -3178,6 +3468,15 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
           renderMech(); save();
         });
       }
+      return;
+    }
+
+    if (m.tab === 'load' && window.SLD_LOAD && window.SLD_LOAD.render) {
+      window.SLD_LOAD.render(document.getElementById('mechHost'), state, lang, {
+        tt: tt, esc: esc, save: save,
+        chips: function () { return chip('hvac', tt('تكييف', 'HVAC')) + chip('chiller', tt('شيلر', 'Chiller')) + chip('load', tt('حساب الحمل', 'Cooling load')) + chip('chguide', tt('اختيار الشيلر', 'Chiller selection')) + chip('air', tt('تصرف الهوا', 'Airflow')) + chip('plumb', tt('سباكة', 'Plumbing')) + chip('fire', tt('حريق', 'Fire fighting')); },
+        rerender: renderMech
+      });
       return;
     }
 
@@ -3230,7 +3529,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     }
 
     var html = '' +
-      '<div class="chips">' + chip('hvac', tt('تكييف', 'HVAC')) + chip('chiller', tt('شيلر', 'Chiller')) + chip('air', tt('تصرف الهوا', 'Airflow')) + chip('chguide', tt('اختيار الشيلر', 'Chiller selection')) + chip('plumb', tt('سباكة', 'Plumbing')) + chip('fire', tt('حريق', 'Fire fighting')) + '</div>' +
+      '<div class="chips">' + chip('hvac', tt('تكييف', 'HVAC')) + chip('chiller', tt('شيلر', 'Chiller')) + chip('air', tt('تصرف الهوا', 'Airflow')) + chip('chguide', tt('اختيار الشيلر', 'Chiller selection')) + chip('plumb', tt('سباكة', 'Plumbing')) + chip('fire', tt('حريق', 'Fire fighting')) + chip('load', tt('حساب الحمل', 'Cooling load')) + '</div>' +
       '<div class="card"><div class="card-head"><h2>' + tt('حاسبات ميكانيكا (تقديرية)', 'Mechanical calculators (estimate)') + '</h2></div>' +
       '<div class="card-body"><div class="qgrid">' + fields + '</div></div></div>' +
       '<div id="mechRes">' + mechResults() + '</div>' +
