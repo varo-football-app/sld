@@ -1,0 +1,2949 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b2c47">
+<meta name="description" content="حساب وتصميم لوحات التوزيع الكهربائية: تيارات الأحمال، اختيار الكابلات والقواطع وفق IEC 60364-5-52، ورسم Single Line Diagram وتصدير PDF.">
+<title>سنجل لاين</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b2c47'/%3E%3Cpath d='M36 8 L20 36 h10 l-4 20 18-30 H33z' fill='%23f59e0b'/%3E%3C/svg%3E">
+<style>:root {
+  --ink: #0f172a;
+  --ink-2: #334155;
+  --muted: #64748b;
+  --line: #e2e8f0;
+  --bg: #f1f5f9;
+  --card: #ffffff;
+  --brand: #0f3d63;
+  --brand-2: #14618f;
+  --accent: #c2410c;
+  --ok: #047857;
+  --warn: #b45309;
+  --warn-bg: #fef3c7;
+  --radius: 12px;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: "Segoe UI", Tahoma, "Noto Kufi Arabic", "Cairo", Arial, sans-serif;
+  -webkit-text-size-adjust: 100%;
+}
+
+body { padding-bottom: 40px; }
+
+/* ---------- header ---------- */
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: linear-gradient(135deg, #0b2c47, #124b73);
+  color: #fff;
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.brand .mark {
+  width: 34px; height: 34px; flex: 0 0 34px;
+  border-radius: 9px;
+  background: rgba(255,255,255,.14);
+  display: grid; place-items: center;
+  font-size: 18px;
+}
+.brand h1 { font-size: 16px; margin: 0; font-weight: 700; letter-spacing: .2px; }
+.brand p { margin: 2px 0 0; font-size: 11px; color: #cbd5e1; }
+.topbar .spacer { flex: 1; }
+.topbar button {
+  background: rgba(255,255,255,.12);
+  color: #fff;
+  border: 1px solid rgba(255,255,255,.22);
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.topbar button:hover { background: rgba(255,255,255,.2); }
+.topbar button.primary { background: #f59e0b; border-color: #f59e0b; color: #1f2937; font-weight: 700; }
+
+/* ---------- tabs ---------- */
+.tabs {
+  position: sticky;
+  top: 54px;
+  z-index: 19;
+  display: flex;
+  gap: 4px;
+  background: #fff;
+  border-bottom: 1px solid var(--line);
+  padding: 6px 10px;
+  overflow-x: auto;
+}
+.tabs button {
+  flex: 0 0 auto;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  padding: 8px 14px;
+  font-size: 13px;
+  font-family: inherit;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.tabs button.on { background: #e0f2fe; color: #075985; font-weight: 700; }
+
+/* ---------- KPI strip ---------- */
+.kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  padding: 10px;
+}
+.kpi {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 10px;
+  min-width: 0;
+}
+.kpi .k { font-size: 10px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kpi .v { font-size: 15px; font-weight: 700; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kpi .v small { font-size: 10px; font-weight: 400; color: var(--muted); }
+.kpi.warn { border-color: #fbbf24; background: var(--warn-bg); }
+
+/* ---------- cards ---------- */
+main { padding: 0 10px; }
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  margin-bottom: 10px;
+  overflow: hidden;
+}
+.card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  background: #f8fafc;
+}
+.card-head h2 { font-size: 13px; margin: 0; font-weight: 700; color: var(--brand); }
+.card-head .spacer { flex: 1; }
+.card-body { padding: 10px 12px; }
+
+/* ---------- form fields ---------- */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+}
+.f { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.f > span { font-size: 11px; color: var(--muted); }
+input, select {
+  font-family: inherit;
+  font-size: 13px;
+  color: var(--ink);
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 7px 8px;
+  width: 100%;
+  min-width: 0;
+}
+input:focus, select:focus { outline: 2px solid #93c5fd; border-color: #60a5fa; }
+input[type="number"] { -moz-appearance: textfield; }
+
+button.btn {
+  font-family: inherit;
+  font-size: 12px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #fff;
+  color: var(--ink-2);
+  padding: 6px 10px;
+  cursor: pointer;
+}
+button.btn:hover { background: #f1f5f9; }
+button.btn.solid { background: var(--brand-2); border-color: var(--brand-2); color: #fff; }
+button.btn.danger { color: #b91c1c; border-color: #fecaca; }
+button.btn.icon { padding: 4px 8px; line-height: 1; }
+
+/* ---------- tree editor ---------- */
+.pblock {
+  border: 1px solid var(--line);
+  border-inline-start: 3px solid var(--brand-2);
+  border-radius: 10px;
+  padding: 8px;
+  margin: 8px 0;
+  background: #fcfdff;
+}
+.pblock .phead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.pblock .pname {
+  flex: 1 1 150px;
+  font-weight: 700;
+  font-size: 13px;
+  border-color: #c7d2fe;
+  background: #eef2ff;
+}
+.pblock .ptags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 10px;
+}
+.tag {
+  background: #e2e8f0;
+  color: #334155;
+  border-radius: 999px;
+  padding: 2px 7px;
+  white-space: nowrap;
+}
+.tag.ok { background: #d1fae5; color: #065f46; }
+.tag.bad { background: #fee2e2; color: #991b1b; }
+.pblock .pbtns { display: flex; gap: 4px; margin-inline-start: auto; }
+.pmeta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+.children { margin-inline-start: 10px; }
+.lrow {
+  display: grid;
+  grid-template-columns: 1.4fr .8fr .8fr .8fr .7fr .7fr .8fr auto;
+  gap: 6px;
+  align-items: end;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 7px;
+  margin: 6px 0;
+  background: #fff;
+}
+.lrow .f > span { font-size: 10px; }
+.lrow .f input, .lrow .f select { padding: 5px 6px; font-size: 12px; }
+.lrow .del { align-self: center; }
+
+/* ---------- results ---------- */
+.tablewrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+table.res {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+table.res th, table.res td {
+  border-bottom: 1px solid var(--line);
+  padding: 6px 7px;
+  text-align: start;
+}
+table.res th {
+  background: #f1f5f9;
+  color: var(--ink-2);
+  font-weight: 700;
+  font-size: 10.5px;
+  position: sticky;
+  top: 0;
+}
+table.res tr.panelrow td { background: #f8fafc; font-weight: 700; }
+table.res td.name { white-space: normal; min-width: 110px; }
+table.res td.num { font-variant-numeric: tabular-nums; }
+.pill { border-radius: 999px; padding: 1px 7px; font-size: 10px; }
+.pill.ok { background: #d1fae5; color: #065f46; }
+.pill.bad { background: #fee2e2; color: #991b1b; }
+.sub { color: var(--muted); font-size: 10px; }
+
+/* ---------- diagram ---------- */
+.sldwrap {
+  overflow: auto;
+  background: #fff;
+  border-top: 1px solid var(--line);
+  padding: 4px;
+  -webkit-overflow-scrolling: touch;
+}
+.sldwrap svg { display: block; }
+.sldbar { display: flex; align-items: center; gap: 6px; }
+.hint { font-size: 11px; color: var(--muted); padding: 6px 12px; }
+
+details.how { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; margin-bottom: 10px; }
+details.how summary { cursor: pointer; font-size: 13px; font-weight: 700; color: var(--brand); }
+details.how div { font-size: 12px; line-height: 1.9; color: var(--ink-2); margin-top: 8px; }
+.disclaimer { font-size: 11px; color: var(--muted); padding: 0 12px 16px; line-height: 1.7; }
+
+/* ---------- print ---------- */
+#printArea { display: none; }
+
+@media print {
+  @page { size: A4 landscape; margin: 8mm; }
+  body { background: #fff; padding: 0; }
+  body > *:not(#printArea) { display: none !important; }
+  #printArea { display: block !important; font-family: "Segoe UI", Tahoma, Arial, sans-serif; color: #000; }
+  #printArea .p-head {
+    display: flex; justify-content: space-between; align-items: flex-end;
+    border-bottom: 2px solid #0f3d63; padding-bottom: 4px; margin-bottom: 6px;
+  }
+  #printArea .p-head h1 { font-size: 15px; margin: 0; color: #0f3d63; }
+  #printArea .p-head .meta { font-size: 10px; color: #334155; text-align: end; }
+  #printArea h2 { font-size: 11px; margin: 8px 0 4px; color: #0f3d63; }
+  #printArea svg { width: 100% !important; height: auto !important; page-break-inside: avoid; }
+  #printArea table { width: 100%; border-collapse: collapse; font-size: 8.5pt; page-break-inside: auto; }
+  #printArea th, #printArea td { border: .5pt solid #94a3b8; padding: 2pt 3pt; text-align: start; }
+  #printArea th { background: #e2e8f0; }
+  #printArea tr { page-break-inside: avoid; }
+  #printArea h3 { font-size: 10.5pt; margin: 7pt 0 2pt; color: #0f3d63; }
+  #printArea p { font-size: 9pt; margin: 2pt 0; line-height: 1.65; }
+  #printArea ul { margin: 2pt 0 4pt 0; padding-inline-start: 14pt; }
+  #printArea li { font-size: 8.5pt; line-height: 1.55; }
+  #printArea .p-lab { font-weight: bold; font-size: 8.5pt; margin-top: 3pt; color: #334155; }
+  #printArea .p-sub { font-size: 9pt; color: #475569; margin: 0 0 6pt; }
+  #printArea .p-step { page-break-inside: avoid; margin-bottom: 4pt; }
+  #printArea .p-foot { font-size: 8pt; color: #475569; margin-top: 6px; border-top: .5pt solid #94a3b8; padding-top: 3px; }
+  #printArea .p-foot .note { display: block; margin-top: 2px; }
+}
+
+@media (max-width: 640px) {
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .brand p { display: none; }
+  .lrow { grid-template-columns: 1fr 1fr 1fr; }
+  .lrow .f.wide { grid-column: 1 / -1; }
+  .lrow .del { grid-column: 1 / -1; justify-self: end; }
+  .pblock .pbtns { width: 100%; margin-inline-start: 0; }
+}
+
+/* ---------- settings extras ---------- */
+.chk { display: flex; align-items: flex-start; gap: 8px; margin-top: 12px; font-size: 12px; color: var(--ink-2); }
+.chk input { width: 16px; height: 16px; margin-top: 2px; flex: 0 0 16px; }
+.srcline {
+  margin-top: 10px; padding: 8px 10px; border-radius: 8px;
+  background: #f8fafc; border: 1px dashed #cbd5e1;
+  font-size: 11px; color: var(--ink-2); line-height: 1.6;
+}
+
+/* ---------- guide ---------- */
+.chips { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 10px; }
+.chip {
+  flex: 0 0 auto; font-family: inherit; font-size: 12px; cursor: pointer;
+  background: #fff; border: 1px solid var(--line); border-radius: 999px;
+  padding: 7px 14px; color: var(--ink-2);
+}
+.chip.on { background: #0f3d63; border-color: #0f3d63; color: #fff; font-weight: 700; }
+.gsub { font-size: 12px; color: var(--muted); margin: 0 0 14px; line-height: 1.7; }
+.gstep { border-top: 1px solid var(--line); padding: 12px 0; }
+.gstep:first-of-type { border-top: 0; }
+.gstep h3 { font-size: 13.5px; margin: 0 0 6px; color: var(--brand); }
+.gstep p { font-size: 12.5px; line-height: 1.95; color: var(--ink-2); margin: 0 0 8px; }
+.gbox { background: #f0f9ff; border: 1px solid #bae6fd; border-radius: 10px; padding: 8px 10px; margin: 6px 0; }
+.gbox.warn { background: #fffbeb; border-color: #fde68a; }
+.gbox-t { font-size: 11px; font-weight: 700; color: #075985; margin-bottom: 4px; }
+.gbox.warn .gbox-t { color: #92400e; }
+.gbox ul { margin: 0; padding-inline-start: 18px; }
+.gbox li { font-size: 12px; line-height: 1.85; color: var(--ink-2); }
+
+.srcline.isok { background: #f0fdf4; border-color: #86efac; }
+.srcline.iswarn { background: #fffbeb; border-color: #fbbf24; }
+.srcline .srcrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; }
+.srcline a { color: #1d4ed8; word-break: break-all; }
+
+/* ---------- quick calculator ---------- */
+.qgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+.inrow { display: flex; gap: 6px; }
+.inrow input { flex: 1 1 auto; }
+.inrow select { flex: 0 0 78px; }
+.qres { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; margin-bottom: 10px; }
+.qcard {
+  background: #fff; border: 1px solid var(--line); border-radius: 12px;
+  padding: 10px 12px; border-inline-start: 4px solid var(--brand-2);
+}
+.qcard .qk { font-size: 11px; color: var(--muted); }
+.qcard .qv { font-size: 22px; font-weight: 800; color: var(--brand); margin: 2px 0 4px; letter-spacing: -.5px; }
+.qcard .qv small { font-size: 11px; font-weight: 600; color: var(--muted); }
+.qcard .qt { font-size: 10px; color: var(--ink-2); line-height: 1.6; font-variant-numeric: tabular-nums; }
+.qcard.good { border-inline-start-color: #047857; }
+.qcard.bad { border-inline-start-color: #b91c1c; background: #fff7f7; }
+
+@media (max-width: 640px) {
+  .topbar { padding: 8px 10px; gap: 6px; flex-wrap: nowrap; }
+  .brand h1 { font-size: 14px; white-space: nowrap; }
+  .brand .mark { width: 28px; height: 28px; flex: 0 0 28px; font-size: 15px; }
+  .topbar button { padding: 6px 8px; font-size: 11px; }
+  #svgBtn, #resetBtn { display: none; }
+  .card-head h2 { font-size: 12.5px; }
+  .card-head .tag { display: none; }
+  .qcard .qv { font-size: 19px; }
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="mark">⚡</div>
+    <div><h1 id="appTitle"></h1><p id="appSub"></p></div>
+  </div>
+  <div class="spacer"></div>
+  <button id="svgBtn" type="button"></button>
+  <button id="pdfBtn" class="primary" type="button"></button>
+  <button id="langBtn" type="button">EN</button>
+  <button id="resetBtn" type="button"></button>
+</header>
+
+<nav class="tabs">
+  <button type="button" data-tab="quick" class="on"></button>
+  <button type="button" data-tab="data"></button>
+  <button type="button" data-tab="results"></button>
+  <button type="button" data-tab="sld"></button>
+  <button type="button" data-tab="boq"></button>
+  <button type="button" data-tab="guide"></button>
+</nav>
+
+<div class="kpis" id="kpis"></div>
+
+<main>
+  <section id="view-quick">
+    <div id="quickHost"></div>
+  </section>
+
+  <section id="view-data">
+    <div id="settingsHost"></div>
+    <div class="card">
+      <div class="card-head"><h2 id="treeTitle"></h2></div>
+      <div class="card-body" id="treeHost"></div>
+    </div>
+    <details class="how">
+      <summary id="howTitle"></summary>
+      <div id="howBody"></div>
+    </details>
+    <p class="disclaimer" id="disclaimerHost"></p>
+  </section>
+
+  <section id="view-results" hidden>
+    <div class="card">
+      <div class="card-head"><h2 id="resultsTitle"></h2></div>
+      <div id="resultsHost"></div>
+    </div>
+    <p class="disclaimer" id="disclaimerResults"></p>
+  </section>
+
+  <section id="view-sld" hidden>
+    <div class="card">
+      <div class="card-head">
+        <h2 id="sldTitle"></h2>
+        <div class="spacer"></div>
+        <div class="sldbar">
+          <button class="btn icon" id="zoomOut" type="button">−</button>
+          <button class="btn" id="zoomFit" type="button"></button>
+          <button class="btn icon" id="zoomIn" type="button">+</button>
+        </div>
+      </div>
+      <div class="sldwrap" id="sldHost"></div>
+      <div class="hint" id="sldHint"></div>
+    </div>
+  </section>
+
+<section id="view-boq" hidden>
+    <div id="boqHost"></div>
+  </section>
+
+<section id="view-guide" hidden>
+    <div id="guideHost"></div>
+  </section>
+</main>
+
+<div id="printArea"></div>
+
+<script>/* ============================================================================
+   CODE PROFILES  (config-driven - adding a code needs no application changes)
+   ============================================================================
+   Add a new code by appending one object to CODES with this shape:
+
+   {
+     id:          'unique-id',
+     name:        'Short name shown in the UI, e.g. "NEC (NFPA 70)"',
+     nameAr:      'Arabic name',
+     region:      'country / region label',
+     sizeSystem:  'mm2' | 'awg',
+     sizes:       [ ... conductor sizes, smallest first ... ],
+     conductors:  [{ id, label, labelAr, tmax }],       // insulation / temperature class
+     methods:     [{ id, label, labelAr }],             // installation methods
+     amp:         { conductorId: { methodId: { 2: [...], 3: [...] } } },   // amperes, parallel to sizes
+     temp:        { conductorId: [[degC, factor], ...] },                   // ambient correction
+     group:       { arrangementId: [[count, factor], ...] },                // grouping reduction
+     groupArrangements: [{ id, label, labelAr }],
+     groupMode:   'circuits' | 'conductors',
+     breakers:    [ ... standard protective device ratings, ascending ... ],
+     vd:          { branch: %, total: % },
+     refTemp:     30,                                    // reference ambient of the ampacity table
+     groundRule:  'iec' | 'nec',
+     minSizeByBreaker: [[rating, size], ...]  (optional, e.g. NEC 240.4(D))
+     source:      'the table / clause reference shown in the UI and PDF',
+     note:        'short caveat shown with the source line'
+   }
+   ========================================================================== */
+(function (root) {
+  /* ---------------- shared conductor data (copper) ---------------- */
+  var MM2 = [1.5, 2.5, 4, 6, 10, 16, 25, 35, 50, 70, 95, 120, 150, 185, 240, 300];
+  var AWG = ['14', '12', '10', '8', '6', '4', '3', '2', '1', '1/0', '2/0', '3/0', '4/0', '250', '300', '350', '400', '500', '600', '750', '1000'];
+
+  /* IEC 60364-5-52: B.52.2 / B.52.4 (PVC), B.52.3 / B.52.5 (XLPE), B.52.10 / B.52.12 (E,F,G) */
+  var IEC_AMP = {
+    pvc: {
+      B1: {
+        2: [17.5, 24, 32, 41, 57, 76, 101, 125, 151, 192, 232, 269, 300, 341, 400, 458],
+        3: [15.5, 21, 28, 36, 50, 68, 89, 110, 134, 171, 207, 239, 262, 296, 346, 394]
+      },
+      B2: {
+        2: [16.5, 23, 30, 38, 52, 69, 90, 111, 133, 168, 201, 232, 258, 294, 344, 394],
+        3: [15, 20, 27, 34, 46, 62, 80, 99, 118, 149, 179, 206, 225, 255, 297, 339]
+      },
+      C: {
+        2: [19.5, 27, 36, 46, 63, 85, 112, 138, 168, 213, 258, 299, 344, 392, 461, 530],
+        3: [17.5, 24, 32, 41, 57, 76, 96, 119, 144, 184, 223, 259, 299, 341, 403, 464]
+      },
+      E: {
+        2: [22, 30, 40, 51, 70, 94, 119, 148, 180, 232, 282, 328, 379, 434, 514, 593],
+        3: [18.5, 25, 34, 43, 60, 80, 101, 126, 153, 198, 238, 278, 319, 364, 430, 497]
+      },
+      D1: {
+        2: [22, 29, 37, 46, 60, 78, 99, 119, 140, 173, 204, 231, 261, 292, 336, 379],
+        3: [18, 24, 30, 38, 50, 64, 82, 98, 116, 143, 169, 192, 217, 243, 280, 316]
+      },
+      D2: {
+        2: [22, 28, 38, 48, 64, 83, 110, 132, 156, 192, 230, 261, 293, 331, 382, 427],
+        3: [19, 24, 33, 41, 54, 70, 92, 110, 130, 162, 193, 220, 246, 278, 320, 359]
+      }
+    },
+    xlpe: {
+      B1: {
+        2: [23, 31, 42, 54, 75, 100, 133, 164, 198, 253, 306, 354, 393, 449, 528, 603],
+        3: [20, 28, 37, 48, 66, 88, 117, 144, 175, 222, 269, 312, 342, 384, 450, 514]
+      },
+      B2: {
+        2: [22, 30, 40, 51, 69, 91, 119, 146, 175, 221, 265, 305, 334, 384, 459, 532],
+        3: [19.5, 26, 35, 44, 60, 80, 105, 128, 154, 194, 233, 268, 300, 340, 398, 455]
+      },
+      C: {
+        2: [24, 33, 45, 58, 80, 107, 138, 171, 209, 269, 328, 382, 441, 506, 599, 693],
+        3: [22, 30, 40, 52, 71, 96, 119, 147, 179, 229, 278, 322, 371, 424, 500, 576]
+      },
+      E: {
+        2: [26, 36, 49, 63, 86, 115, 149, 185, 225, 289, 352, 410, 473, 542, 641, 741],
+        3: [23, 32, 42, 54, 75, 100, 127, 158, 192, 246, 298, 346, 399, 456, 538, 621]
+      },
+      D1: {
+        2: [25, 33, 43, 53, 71, 91, 116, 139, 164, 203, 239, 271, 306, 343, 395, 446],
+        3: [21, 28, 36, 44, 58, 75, 96, 115, 135, 167, 197, 223, 251, 281, 324, 365]
+      },
+      D2: {
+        2: [27, 35, 46, 58, 77, 100, 129, 155, 183, 225, 270, 306, 343, 387, 448, 502],
+        3: [23, 30, 39, 49, 65, 84, 107, 129, 153, 188, 226, 257, 287, 324, 375, 419]
+      }
+    }
+  };
+
+  var IEC_TEMP = {
+    pvc: [[10, 1.22], [15, 1.17], [20, 1.12], [25, 1.06], [30, 1.0], [35, 0.94], [40, 0.87], [45, 0.79], [50, 0.71], [55, 0.61], [60, 0.5]],
+    xlpe: [[10, 1.15], [15, 1.12], [20, 1.08], [25, 1.04], [30, 1.0], [35, 0.96], [40, 0.91], [45, 0.87], [50, 0.82], [55, 0.76], [60, 0.71], [65, 0.65], [70, 0.58], [75, 0.5], [80, 0.41]]
+  };
+
+  var IEC_GROUP = {
+    bunched: [[1, 1.0], [2, 0.8], [3, 0.7], [4, 0.65], [5, 0.6], [6, 0.57], [7, 0.54], [8, 0.52], [9, 0.5], [12, 0.45], [16, 0.41], [20, 0.38]],
+    layer: [[1, 1.0], [2, 0.85], [3, 0.79], [4, 0.75], [5, 0.73], [6, 0.72], [7, 0.72], [8, 0.71], [9, 0.7]]
+  };
+
+  /* IEC 60228 class 2 copper resistance at 20 °C, ohm/km */
+  var R20_MM2 = {
+    1.5: 12.1, 2.5: 7.41, 4: 4.61, 6: 3.08, 10: 1.83, 16: 1.15,
+    25: 0.727, 35: 0.524, 50: 0.387, 70: 0.268, 95: 0.193,
+    120: 0.153, 150: 0.124, 185: 0.0991, 240: 0.0754, 300: 0.0601
+  };
+
+  /* copper resistance at 20 °C for AWG/kcmil, ohm/km (IEC 60228 / NEC ch.9 values) */
+  var R20_AWG = {
+    14: 8.27, 12: 5.2, 10: 3.27, 8: 2.06, 6: 1.29, 4: 0.811, 3: 0.644, 2: 0.512,
+    1: 0.406, '1/0': 0.321, '2/0': 0.255, '3/0': 0.202, '4/0': 0.161,
+    250: 0.135, 300: 0.113, 350: 0.0972, 400: 0.0847, 500: 0.068,
+    600: 0.0566, 750: 0.0453, 1000: 0.0339
+  };
+
+  /* NEC Table 310.16 (copper, <=3 current-carrying conductors, 30 °C ambient) */
+  var NEC_AMP = {
+    c60: { R: { 2: [15, 20, 30, 40, 55, 70, 85, 95, 110, 125, 145, 165, 195, 215, 240, 260, 280, 320, 350, 400, 455],
+                3: [15, 20, 30, 40, 55, 70, 85, 95, 110, 125, 145, 165, 195, 215, 240, 260, 280, 320, 350, 400, 455] } },
+    c75: { R: { 2: [20, 25, 35, 50, 65, 85, 100, 115, 130, 150, 175, 200, 230, 255, 285, 310, 335, 380, 420, 475, 545],
+                3: [20, 25, 35, 50, 65, 85, 100, 115, 130, 150, 175, 200, 230, 255, 285, 310, 335, 380, 420, 475, 545] } },
+    c90: { R: { 2: [25, 30, 40, 55, 75, 95, 115, 130, 145, 170, 195, 225, 260, 290, 320, 350, 380, 430, 475, 535, 615],
+                3: [25, 30, 40, 55, 75, 95, 115, 130, 145, 170, 195, 225, 260, 290, 320, 350, 380, 430, 475, 535, 615] } }
+  };
+
+  /* NEC 310.15(B)(1)(1) ambient correction, 30 °C base */
+  var NEC_TEMP = {
+    c60: [[25, 1.08], [30, 1.0], [35, 0.91], [40, 0.82], [45, 0.71], [50, 0.58], [55, 0.41]],
+    c75: [[25, 1.05], [30, 1.0], [35, 0.94], [40, 0.88], [45, 0.82], [50, 0.75], [55, 0.67], [60, 0.58], [65, 0.47], [70, 0.33]],
+    c90: [[25, 1.04], [30, 1.0], [35, 0.96], [40, 0.91], [45, 0.87], [50, 0.82], [55, 0.76], [60, 0.71], [65, 0.65], [70, 0.58], [75, 0.5], [80, 0.41]]
+  };
+
+  /* NEC 310.15(C)(1) adjustment for number of current-carrying conductors */
+  var NEC_GROUP = {
+    bundled: [[3, 1.0], [6, 0.8], [9, 0.7], [20, 0.5], [30, 0.45], [40, 0.4], [100, 0.35]]
+  };
+
+  var IEC_METHODS = [
+    { id: 'B1', label: 'B1 - single-core in conduit', labelAr: 'B1 — أسلاك مفردة في مواسير' },
+    { id: 'B2', label: 'B2 - multicore in conduit', labelAr: 'B2 — كابل متعدد الأوجه في مواسير' },
+    { id: 'C', label: 'C - clipped direct', labelAr: 'C — مثبت مباشرة على الحائط/السطح' },
+    { id: 'E', label: 'E - cable tray / free air', labelAr: 'E — صينية كابلات / هواء طلق' },
+    { id: 'D1', label: 'D1 - buried in ducts', labelAr: 'D1 — مدفون في مواسير' },
+    { id: 'D2', label: 'D2 - buried direct', labelAr: 'D2 — مدفون مباشرة' }
+  ];
+
+  var IEC_CONDUCTORS = [
+    { id: 'pvc', label: 'PVC 70°C', labelAr: 'PVC — 70°م', tmax: 70 },
+    { id: 'xlpe', label: 'XLPE 90°C', labelAr: 'XLPE — 90°م', tmax: 90 }
+  ];
+
+  var IEC_GROUP_ARR = [
+    { id: 'bunched', label: 'Bunched / touching', labelAr: 'محزومة / متلامسة' },
+    { id: 'layer', label: 'Single layer on a surface', labelAr: 'طبقة واحدة على سطح' }
+  ];
+
+  var IEC_BREAKERS = [6, 10, 16, 20, 25, 32, 40, 50, 63, 80, 100, 125, 160, 200, 250, 320, 400, 630, 800];
+  var BS_BREAKERS = [6, 10, 16, 20, 25, 32, 40, 50, 63, 80, 100, 125, 160, 200, 250, 320, 400, 500, 630, 800, 1000, 1250];
+  var NA_BREAKERS = [15, 20, 25, 30, 35, 40, 45, 50, 60, 70, 80, 90, 100, 110, 125, 150, 175, 200, 225, 250, 300, 350, 400, 450, 500, 600, 700, 800, 1000, 1200];
+
+  var IEC_REF = 'IEC 60364-5-52 — جداول B.52.2/B.52.3/B.52.4/B.52.5 (نحاس)، معاملات B.52.14 و B.52.17';
+  var IEC_EQ_NOTE = 'جداول السعة والمعاملات مكافئة لـ IEC 60364-5-52 كما يتبناها الكود؛ راجع الجدول الوطني للطبعة المستخدمة قبل الإصدار.';
+
+  function iecBased(cfg) {
+    return {
+      sizeSystem: 'mm2',
+      sizes: MM2,
+      r20: R20_MM2,
+      conductors: IEC_CONDUCTORS,
+      methods: IEC_METHODS,
+      amp: IEC_AMP,
+      temp: IEC_TEMP,
+      group: IEC_GROUP,
+      groupArrangements: IEC_GROUP_ARR,
+      groupMode: 'circuits',
+      breakers: IEC_BREAKERS,
+      refTemp: 30,
+      groundRule: 'iec',
+      tableSource: 'iec-equivalent'
+    };
+  }
+
+  function naBased(cfg) {
+    return {
+      sizeSystem: 'awg',
+      sizes: AWG,
+      r20: R20_AWG,
+      conductors: [
+        { id: 'c60', label: '60°C (TW, UF)', labelAr: '60°م (TW/UF)', tmax: 60 },
+        { id: 'c75', label: '75°C (THW, THWN, XHHW)', labelAr: '75°م (THW/THWN/XHHW)', tmax: 75 },
+        { id: 'c90', label: '90°C (THHN, XHHW-2)', labelAr: '90°م (THHN/XHHW-2)', tmax: 90 }
+      ],
+      methods: [{ id: 'R', label: 'Raceway / cable, Table 310.16', labelAr: 'في مواسير / كابل — جدول 310.16' }],
+      amp: NEC_AMP,
+      temp: NEC_TEMP,
+      group: NEC_GROUP,
+      groupArrangements: [{ id: 'bundled', label: 'Current-carrying conductors together', labelAr: 'موصلات حاملة للتيار مجمعة' }],
+      groupMode: 'conductors',
+      breakers: NA_BREAKERS,
+      refTemp: 30,
+      groundRule: 'nec',
+      minSizeByBreaker: [[15, '14'], [20, '12'], [30, '10']],
+      tableSource: 'own'
+    };
+  }
+
+  /* ---- BS 7671 Table 4D2A (multicore 70 °C thermoplastic, non-armoured copper) ---- */
+  var BS_AMP = {
+    pvc: {
+      A: { 2: [14, 18.5, 25, 32, 43, 57, 75, 92, 110, 139, 167, 192, 219, 248, 291, 334],
+           3: [13, 17.5, 23, 29, 39, 52, 68, 83, 99, 125, 150, 172, 196, 223, 261, 298] },
+      B: { 2: [16.5, 23, 30, 38, 52, 69, 90, 111, 133, 168, 201, 232, 258, 294, 344, 394],
+           3: [15, 20, 27, 34, 46, 62, 80, 99, 118, 149, 179, 206, 225, 255, 297, 339] },
+      C: { 2: [19.5, 27, 36, 46, 63, 85, 112, 138, 168, 213, 258, 299, 344, 392, 461, 530],
+           3: [17.5, 24, 32, 41, 57, 76, 96, 119, 144, 184, 223, 259, 299, 341, 403, 464] },
+      E: { 2: [22, 30, 40, 51, 70, 94, 119, 148, 180, 232, 282, 328, 379, 434, 514, 593],
+           3: [18.5, 25, 34, 43, 60, 80, 101, 126, 153, 198, 238, 278, 319, 364, 430, 497] }
+    }
+  };
+
+  var BS_METHODS = [
+    { id: 'A', label: 'A - in conduit in an insulated wall', labelAr: 'A — في ماسورة داخل حائط معزول' },
+    { id: 'B', label: 'B - in conduit on a wall / trunking', labelAr: 'B — في ماسورة على حائط أو ترنك' },
+    { id: 'C', label: 'C - clipped direct', labelAr: 'C — مثبت مباشرة' },
+    { id: 'E', label: 'E - free air / perforated tray', labelAr: 'E — هواء طلق / صينية مثقبة' }
+  ];
+
+  var URL_IEC = 'https://ti-soft.com/en/support/help/electricaldesign/standards/iec-60364-5-52/current-carrying-capacity/table_b_52_4';
+  var URL_NEC = 'https://wiresizing.com/nec/table-310-16/';
+  var URL_BS = 'https://www.elandcables.com/media/ek1mri4h/table-4d2a-and-4d2b.pdf';
+  var URL_SBC = 'https://sbc.gov.sa/ar/BC/Documents/tableofcontent2024/SBC%20401/SBC401_CR_241224-FA.pdf';
+
+  var CODES = [
+    Object.assign(iecBased(), {
+      id: 'ecp',
+      name: 'ECP 306 (Egypt)',
+      nameAr: 'الكود المصري ECP 306',
+      region: 'مصر',
+      vd: { branch: 2.5, total: 5 },
+      status: 'unavailable',
+      edition: 'الطبعة المصرية (ECP 306)',
+      tableRef: 'جدول سعة الكابلات بالكود المصري',
+      sourceUrl: 'https://www.hbrc.edu.eg/ar/egyptian-code-2',
+      source: 'الكود المصري لأسس تصميم وشروط تنفيذ التوصيلات والتركيبات الكهربائية',
+      note: 'الجدول الأصلي غير متاح بثقة — الأرقام المعروضة على جداول IEC 60364-5-52 المرجعية. راجع الطبعة الوطنية قبل الإصدار. حدود الهبوط (٢.٥٪ عام / ٥٪ محركات) من ممارسات الكود المصري — تأكد منها من نص الطبعة.'
+    }),
+    Object.assign(iecBased(), {
+      id: 'sbc',
+      name: 'SBC 401 (Saudi)',
+      nameAr: 'الكود السعودي SBC 401',
+      region: 'السعودية',
+      vd: { branch: 3, total: 5 },
+      status: 'unavailable',
+      edition: 'SBC 401-2024',
+      tableRef: 'ملحق B.52 + البند 52-5 / Annex G.52',
+      sourceUrl: URL_SBC,
+      source: 'Saudi Building Code SBC 401 — الباب 52',
+      note: 'SBC 401 مبني على IEC 60364 وملحق B.52 فيه هو جدول IEC نفسه، لكن ما راجعناش نص الـ PDF الرسمي سطر بسطر — الأرقام المعروضة على جداول IEC المرجعية. راجع الطبعة السعودية قبل الإصدار.'
+    }),
+    Object.assign(iecBased(), {
+      id: 'iec',
+      name: 'IEC 60364',
+      nameAr: 'IEC 60364 (عالمي)',
+      region: 'عالمي',
+      vd: { branch: 3, total: 5 },
+      status: 'verified',
+      edition: 'IEC 60364-5-52:2009+AMD1:2024 (Ed. 3.1)',
+      tableRef: 'B.52.2 / B.52.3 / B.52.4 / B.52.5 · B.52.10 · B.52.12 · B.52.14 · B.52.17',
+      sourceUrl: URL_IEC,
+      source: 'IEC 60364-5-52 — جداول السعة الحالية (نحاس) ومعاملات الحرارة والتجميع',
+      note: 'الجداول منقولة من نص المعيار: سعات نحاس لطرق التمديد B1/B2/C/E، ٢ و٣ موصلات محمّلة، مرجع ٣٠°م، ومعاملات B.52.14 (حرارة الهواء) وB.52.17 (التجميع).'
+    }),
+    Object.assign(naBased(), {
+      id: 'nec',
+      name: 'NEC (NFPA 70)',
+      nameAr: 'الكود الأمريكي NEC',
+      region: 'أمريكا',
+      vd: { branch: 3, total: 5 },
+      status: 'verified',
+      edition: 'NFPA 70 — 2023',
+      tableRef: 'Table 310.16 · 310.15(B)(1) · 310.15(C)(1) · 240.6 · 240.4(D) · 250.122 · 210.19',
+      sourceUrl: URL_NEC,
+      source: 'NEC 310.16 (السعات) · 310.15 (التصحيح) · 240.6 (القواطع) · 250.122 (الأرضي)',
+      note: 'سعات النحاس عند ٣٠°م لثلاثة موصلات أو أقل، أعمدة 60/75/90°م، مع معاملات الحرارة والتجميع القياسية. الهبوط ٣٪ للفرع و٥٪ إجمالي (ملاحظة 210.19 إرشادية).'
+    }),
+    Object.assign(naBased(), {
+      id: 'cec',
+      name: 'CEC (Canada)',
+      nameAr: 'الكود الكندي CEC',
+      region: 'كندا',
+      vd: { branch: 3, total: 5 },
+      status: 'partial',
+      edition: 'CSA C22.1 (CEC)',
+      tableRef: 'Table 1/2 (السعات) · Table 5A/5C (التصحيح) · 8-102 · 14-104',
+      sourceUrl: 'https://electdesign.ca/cec-table-1-2/',
+      source: 'Canadian Electrical Code — Tables 1–4',
+      note: 'تحقق جزئي: القيم المسجلة مطابقة لجدول CEC 2 (٦٠/٧٥/٩٠°م) في المقاسات الصغيرة، لكن الجدول الكامل ما اتراجعش سطر بسطر — راجع طبعة CSA C22.1 المعتمدة في مشروعك.'
+    }),
+    Object.assign(iecBased(), {
+      id: 'bs',
+      name: 'BS 7671 (UK)',
+      nameAr: 'الكود البريطاني BS 7671',
+      region: 'بريطانيا',
+      vd: { branch: 3, total: 5 },
+      breakers: BS_BREAKERS,
+      amp: BS_AMP,
+      conductors: [{ id: 'pvc', label: '70°C thermoplastic (PVC)', labelAr: 'عزل حراري 70°م (PVC)', tmax: 70 }],
+      methods: BS_METHODS,
+      status: 'verified',
+      edition: 'BS 7671:2018 (+A4)',
+      tableRef: 'Table 4D2A (السعات) · Appendix 4 (الهبوط) · Tables 41.x (القواطع)',
+      sourceUrl: URL_BS,
+      source: 'BS 7671 Appendix 4 — Table 4D2A، كابل متعدد الأوجه 70°م غير مسلح، نحاس',
+      note: 'القيم منقولة من جدول 4D2A لطرق التمديد A/B/C/E (٢ و٣ موصلات محمّلة، ٣٠°م). جدول 4E2A للـ XLPE غير مضاف — لو محتاج XLPE استخدم كود تاني أو راجع 4E2A.'
+    }),
+    Object.assign(iecBased(), {
+      id: 'asnz',
+      name: 'AS/NZS 3000',
+      nameAr: 'الكود الأسترالي/النيوزيلندي AS/NZS 3000',
+      region: 'أستراليا / نيوزيلندا',
+      vd: { branch: 3, total: 5 },
+      status: 'partial',
+      edition: 'AS/NZS 3000 + AS/NZS 3008.1.1:2017',
+      tableRef: 'AS/NZS 3008.1.1 Table 3 (مرجع ٤٠°م) · AS/NZS 3000 البند 3.6',
+      sourceUrl: 'https://wirestandard.com/en/wire-size/blog/as-nzs-3000-wire-sizing-guide',
+      source: 'AS/NZS 3008.1.1 — جداول اختيار الكابلات',
+      note: 'تحقق جزئي: القيم الأحادية المثبتة على سطح (١.٥–٢٥ مم²) مؤكدة عند مرجع ٤٠°م، والجدول الكامل (ثلاثي الأوجه والطرق الأخرى) ما اتراجعش — الأرقام المعروضة على جداول IEC المرجعية بمرجع ٣٠°م. راجع AS/NZS 3008.1.1.'
+    }),
+    Object.assign(iecBased(), {
+      id: 'vde',
+      name: 'DIN VDE 0298-4 (Germany)',
+      nameAr: 'الكود الألماني VDE 0298-4',
+      region: 'ألمانيا',
+      vd: { branch: 3, total: 5 },
+      status: 'unavailable',
+      edition: 'DIN VDE 0298-4',
+      tableRef: 'جداول VDE 0298-4',
+      sourceUrl: '',
+      source: 'DIN VDE 0298-4',
+      note: 'الجدول الأصلي غير متاح — الأرقام المعروضة على جداول IEC المرجعية. راجع الطبعة الوطنية قبل الإصدار.'
+    }),
+    Object.assign(iecBased(), {
+      id: 'nf',
+      name: 'NF C 15-100 (France)',
+      nameAr: 'الكود الفرنسي NF C 15-100',
+      region: 'فرنسا',
+      vd: { branch: 3, total: 5 },
+      status: 'unavailable',
+      edition: 'NF C 15-100',
+      tableRef: 'جداول UTE C 15-100',
+      sourceUrl: '',
+      source: 'NF C 15-100',
+      note: 'الجدول الأصلي غير متاح — الأرقام المعروضة على جداول IEC المرجعية. راجع الطبعة الوطنية قبل الإصدار.'
+    }),
+    Object.assign(iecBased(), {
+      id: 'is',
+      name: 'IS 732 (India)',
+      nameAr: 'الكود الهندي IS 732',
+      region: 'الهند',
+      vd: { branch: 3, total: 5 },
+      status: 'unavailable',
+      edition: 'IS 732',
+      tableRef: 'IS 3961 (السعات)',
+      sourceUrl: '',
+      source: 'IS 732 + IS 3961',
+      note: 'الجدول الأصلي غير متاح — الأرقام المعروضة على جداول IEC المرجعية. راجع الطبعة الوطنية قبل الإصدار.'
+    })
+  ];
+
+  /* IEEE layer references (a recommended-practice layer, not a wiring code) */
+  var IEEE = {
+    symbols: 'IEEE 315 — رموز الرسم',
+    demand: 'IEEE 141 (Red Book) — معاملات الطلب والتنوع وتوزيع الجهد',
+    coordination: 'IEEE 242 (Buff Book) — تنسيق القواطع والحمايات',
+    study: 'IEEE 399 (Brown Book) — تحليل الشبكة وتيار القصر وهبوط الجهد',
+    commercial: 'IEEE 241 (Gray Book) — أنظمة المباني التجارية',
+    emergency: 'IEEE 446 (Orange Book) — التغذية الاحتياطية والمولدات'
+  };
+
+  var out = { CODES: CODES, IEEE: IEEE, SIZES: MM2 };
+  if (typeof module !== 'undefined' && module.exports) module.exports = out;
+  root.SLD_CODES = out;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+</script>
+<script>/* Calculation engine: load current, cable sizing, breaker selection, voltage drop.
+   Every table and factor comes from the selected code profile (see codes.js).
+   Pure functions, no DOM. Works in the browser (window.SLD_CALC) and in node. */
+(function (root, factory) {
+  var CODES = (typeof module !== 'undefined' && module.exports) ? require('./codes.js') : root.SLD_CODES;
+  var api = factory(CODES);
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  root.SLD_CALC = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (SLD_CODES) {
+  var V3 = 400, V1 = 230;
+  var X_KM = 0.08; /* cable reactance, ohm/km */
+
+  /* NEC 250.122 equipment grounding conductor by protective device rating */
+  var NEC_EGC = [[15, '14'], [20, '12'], [30, '10'], [40, '10'], [60, '10'], [100, '8'], [200, '6'], [300, '4'], [400, '3'], [500, '2'], [600, '1/0'], [800, '2/0'], [1000, '3/0'], [1200, '4/0']];
+  var NEC_TYPE = { c60: 'TW', c75: 'THWN', c90: 'THHN' };
+
+  function byId(id) {
+    for (var i = 0; i < SLD_CODES.CODES.length; i++) if (SLD_CODES.CODES[i].id === id) return SLD_CODES.CODES[i];
+    return SLD_CODES.CODES[0];
+  }
+
+  function clamp(v, a, b) { return Math.min(b, Math.max(a, v)); }
+  function r1(v) { return Math.round(v * 10) / 10; }
+  function r2(v) { return Math.round(v * 100) / 100; }
+
+  /* piecewise-linear interpolation over [[x,y],...] */
+  function interp(table, x) {
+    if (!table || !table.length) return 1;
+    if (x <= table[0][0]) return table[0][1];
+    var last = table[table.length - 1];
+    if (x >= last[0]) return last[1];
+    for (var i = 0; i < table.length - 1; i++) {
+      var x0 = table[i][0], y0 = table[i][1], x1 = table[i + 1][0], y1 = table[i + 1][1];
+      if (x >= x0 && x <= x1) {
+        if (x1 === x0) return y0;
+        return y0 + (y1 - y0) * (x - x0) / (x1 - x0);
+      }
+    }
+    return last[1];
+  }
+
+  /* step lookup: first row whose count is >= n */
+  function step(table, n) {
+    for (var i = 0; i < table.length; i++) if (n <= table[i][0]) return table[i][1];
+    return table[table.length - 1][1];
+  }
+
+  function tempFactor(code, ins, t) {
+    return interp((code.temp || {})[ins], t);
+  }
+  function groupFactor(code, arr, n) {
+    var tbl = (code.group || {})[arr] || (code.group || {})[Object.keys(code.group || {})[0]];
+    return step(tbl, Math.max(1, Math.round(n || 1)));
+  }
+  function ampacity(code, size, ins, method, loaded) {
+    var idx = code.sizes.indexOf(size);
+    var m = (code.amp[ins] || {})[method] || code.amp[ins][Object.keys(code.amp[ins])[0]];
+    if (idx < 0 || !m) return null;
+    var arr = m[loaded === 3 ? 3 : 2] || m[3] || m[2];
+    return arr[idx];
+  }
+
+  function resistance(code, size, ins) {
+    var r20 = code.r20[size];
+    if (r20 == null) return 0.1;
+    var tmax = 70;
+    (code.conductors || []).forEach(function (c) { if (c.id === ins) tmax = c.tmax; });
+    return r20 * (1 + 0.00393 * (tmax - 20));
+  }
+
+  function voltageDrop(o) {
+    var pf = clamp(o.pf || 0.85, 0.1, 1);
+    var sinp = Math.sqrt(Math.max(0, 1 - pf * pf));
+    var k = o.phases === 3 ? Math.sqrt(3) : 2;
+    var v = o.voltage || (o.phases === 3 ? V3 : V1);
+    var len = (o.lengthM || 0) / 1000;
+    var dv = k * o.ib * len * (resistance(o.code, o.size, o.insulation) * pf + X_KM * sinp);
+    return { dv: dv, pct: (dv / v) * 100 };
+  }
+
+  function nextBreaker(code, ib) {
+    var list = code.breakers;
+    for (var i = 0; i < list.length; i++) if (list[i] >= ib) return list[i];
+    return null;
+  }
+
+  /* smallest conductor the code allows behind this breaker (NEC 240.4(D)) */
+  function minSizeForBreaker(code, breaker) {
+    if (!code.minSizeByBreaker || !breaker) return null;
+    for (var i = 0; i < code.minSizeByBreaker.length; i++) {
+      if (breaker <= code.minSizeByBreaker[i][0]) return code.minSizeByBreaker[i][1];
+    }
+    return null;
+  }
+
+  /* protective earth / equipment grounding conductor */
+  function groundSize(code, size, breaker) {
+    if (code.groundRule === 'nec') {
+      for (var i = 0; i < NEC_EGC.length; i++) if ((breaker || 0) <= NEC_EGC[i][0]) return NEC_EGC[i][1];
+      return NEC_EGC[NEC_EGC.length - 1][1];
+    }
+    /* IEC 60364-5-54: S<=16 -> S ; 16<S<=35 -> 16 ; S>35 -> S/2 */
+    if (size <= 16) return size;
+    if (size <= 35) return 16;
+    var half = size / 2;
+    var sizes = code.sizes;
+    for (var j = 0; j < sizes.length; j++) if (sizes[j] >= half) return sizes[j];
+    return size;
+  }
+
+  function sizeLabel(code, size) {
+    if (code.sizeSystem === 'awg') {
+      return (['250', '300', '350', '400', '500', '600', '750', '1000'].indexOf(String(size)) >= 0)
+        ? size + ' kcmil' : '#' + size;
+    }
+    return size + ' mm²';
+  }
+
+  function cableShort(code, size, phases, breaker) {
+    var g = groundSize(code, size, breaker);
+    if (code.sizeSystem === 'awg') {
+      var n = phases === 3 ? 4 : 3;
+      return n + '×#' + size + ' + #' + g + 'G';
+    }
+    if (phases === 3) {
+      if (g === size) return '5×' + size;
+      return '4×' + size + '+' + g;
+    }
+    return '3×' + size;
+  }
+
+  function cableLabel(code, size, phases, breaker, ins) {
+    if (code.sizeSystem === 'awg') {
+      var n = phases === 3 ? 4 : 3;
+      return n + '×#' + size + ' + #' + groundSize(code, size, breaker) + ' G Cu/' + (NEC_TYPE[ins] || 'THWN');
+    }
+    var mat = ins === 'xlpe' || ins === 'c90' ? 'XLPE' : 'PVC';
+    if (phases === 3) {
+      var g = groundSize(code, size, breaker);
+      if (g === size) return '5×' + size + ' mm² Cu/' + mat;
+      return '4×' + size + '+' + g + ' mm² Cu/' + mat;
+    }
+    return '3×' + size + ' mm² Cu/' + mat;
+  }
+
+  /* size one feeder / circuit.
+     o = {code, ib, phases, pf, lengthM, insulation, method, tempC, groupCount, groupArr,
+          vdLimitPct, breakerOverride} */
+  function design(o) {
+    var code = o.code || byId('iec');
+    var loaded = o.phases === 3 ? 3 : 2;
+    var kT = tempFactor(code, o.insulation, o.tempC);
+    var kG = groupFactor(code, o.groupArr, o.groupCount);
+    var k = kT * kG;
+    var autoBreaker = nextBreaker(code, o.ib);
+    var breaker = o.breakerOverride || autoBreaker;
+    var limit = o.vdLimitPct == null ? 3 : o.vdLimitPct;
+    var minSize = minSizeForBreaker(code, breaker);
+    var startIdx = minSize != null ? Math.max(0, code.sizes.indexOf(minSize)) : 0;
+    var pick = null, ampOkFirst = null, status = 'ok', note = '';
+
+    if (!breaker) { status = 'warn'; note = 'breaker-range'; }
+
+    for (var i = startIdx; i < code.sizes.length; i++) {
+      var size = code.sizes[i];
+      var it = ampacity(code, size, o.insulation, o.method, loaded);
+      if (it == null) continue;
+      var iz = it * k;
+      var vd = voltageDrop({ code: code, size: size, ib: o.ib, phases: o.phases, pf: o.pf, lengthM: o.lengthM, insulation: o.insulation, voltage: o.voltage });
+      var ampOk = iz >= Math.max(breaker || 0, o.ib) - 1e-9;
+      if (ampOk && !ampOkFirst) ampOkFirst = { size: size, it: it, iz: iz, vd: vd };
+      if (ampOk && vd.pct <= limit + 1e-9) {
+        pick = { size: size, it: it, iz: iz, vd: vd };
+        break;
+      }
+    }
+
+    if (!pick) {
+      var big = code.sizes[code.sizes.length - 1];
+      var it2 = ampacity(code, big, o.insulation, o.method, loaded) || 0;
+      var iz2 = it2 * k;
+      var vd2 = voltageDrop({ code: code, size: big, ib: o.ib, phases: o.phases, pf: o.pf, lengthM: o.lengthM, insulation: o.insulation, voltage: o.voltage });
+      pick = { size: big, it: it2, iz: iz2, vd: vd2 };
+      status = 'warn';
+      note = ampOkFirst ? 'vd' : 'amp';
+    }
+
+    return {
+      code: code.id,
+      ib: o.ib,
+      breaker: breaker,
+      autoBreaker: autoBreaker,
+      breakerManual: !!o.breakerOverride,
+      size: pick.size,
+      itable: pick.it,
+      kT: kT, kG: kG, k: k,
+      iz: pick.iz,
+      vd: pick.vd.dv,
+      vdPct: pick.vd.pct,
+      status: status,
+      note: note,
+      cable: cableLabel(code, pick.size, o.phases, breaker, o.insulation),
+      cableShort: cableShort(code, pick.size, o.phases, breaker),
+      ground: groundSize(code, pick.size, breaker),
+      loaded: loaded
+    };
+  }
+
+  /* ---------- project computation ---------- */
+
+  function loadPower(node) {
+    var pf = clamp(node.pf || 0.85, 0.1, 1);
+    var kw, kva;
+    if (node.mode === 'A') {
+      var v = node.phases === 3 ? V3 : V1;
+      kva = node.phases === 3 ? Math.sqrt(3) * v * (node.value || 0) / 1000 : v * (node.value || 0) / 1000;
+      kw = kva * pf;
+    } else {
+      kw = node.value || 0;
+      kva = kw / pf;
+    }
+    return { kw: kw, kva: kva, pf: pf };
+  }
+
+  /* compute a whole project: aggregate bottom-up, then size top-down */
+  function compute(state) {
+    var s = state.settings;
+    var code = byId(s.code);
+    var byIdMap = {}, rows = [], warnings = 0;
+
+    function agg(node, depth, parentId) {
+      node._depth = depth;
+      node._parentId = parentId || null;
+      if (node.type === 'load') {
+        var p = loadPower(node);
+        var kd = node.kd == null ? 1 : node.kd;
+        node._agg = { kw: p.kw, kva: p.kva, pf: p.pf, dkw: p.kw * kd, dkva: p.kva * kd };
+        return node._agg;
+      }
+      var ckw = 0, ckva = 0;
+      (node.children || []).forEach(function (c) {
+        var a = agg(c, depth + 1, node.id);
+        ckw += a.dkw;
+        ckva += a.dkva;
+      });
+      var pkd = node.kd == null ? 1 : node.kd;
+      node._agg = {
+        kw: ckw, kva: ckva,
+        pf: ckva > 0 ? ckw / ckva : 0.85,
+        dkw: ckw * pkd,
+        dkva: ckva * pkd
+      };
+      return node._agg;
+    }
+
+    function sizeNode(node, parentCumPct) {
+      var a = node._agg;
+      var phases = node.type === 'load' ? (node.phases || 3) : 3;
+      var ib = phases === 3 ? a.dkva * 1000 / (Math.sqrt(3) * V3) : a.dkva * 1000 / V1;
+      var availVd = Math.max(0.1, Math.min(s.vdBranch, s.vdTotal - parentCumPct));
+      var d = design({
+        code: code,
+        ib: ib,
+        phases: phases,
+        pf: a.pf || 0.85,
+        lengthM: node.lengthM || 0,
+        insulation: s.insulation,
+        method: s.method,
+        tempC: s.tempC,
+        groupCount: s.groupCount,
+        groupArr: s.groupArr,
+        vdLimitPct: availVd,
+        breakerOverride: node.breakerOverride || null
+      });
+      var res = {
+        id: node.id, type: node.type, name: node.name, parentId: node._parentId,
+        depth: node._depth, phases: phases,
+        kw: a.kw, kva: a.kva, pf: a.pf,
+        dkw: a.dkw, dkva: a.dkva,
+        kd: node.kd == null ? 1 : node.kd,
+        lengthM: node.lengthM || 0,
+        ib: ib,
+        breaker: d.breaker, autoBreaker: d.autoBreaker, breakerManual: d.breakerManual,
+        size: d.size, itable: d.itable, kT: d.kT, kG: d.kG, k: d.k, iz: d.iz,
+        vd: d.vd, vdPct: d.vdPct,
+        cumPct: parentCumPct + d.vdPct,
+        limitPct: availVd,
+        status: d.status, note: d.note,
+        cable: d.cable, cableShort: d.cableShort,
+        mode: node.mode || null, value: node.value || null, cat: node.cat || 'other',
+        code: d.code
+      };
+      if (res.status !== 'ok') warnings++;
+      if (res.cumPct > s.vdTotal + 1e-9) { res.status = 'warn'; res.note = res.note || 'cum'; warnings++; }
+      byIdMap[node.id] = res;
+      rows.push(res);
+      (node.children || []).forEach(function (c) { sizeNode(c, res.cumPct); });
+    }
+
+    agg(state.root, 0, null);
+    sizeNode(state.root, 0);
+
+    var total = byIdMap[state.root.id];
+    return {
+      code: code,
+      byId: byIdMap,
+      rows: rows,
+      total: total,
+      warnings: warnings,
+      countLoads: rows.filter(function (r) { return r.type === 'load'; }).length,
+      countPanels: rows.filter(function (r) { return r.type === 'panel'; }).length
+    };
+  }
+
+  /* ---------- quantities / BOQ ---------- */
+  function boq(state, computed) {
+    var waste = (state.boq && state.boq.waste != null) ? state.boq.waste : 10;
+    var rows = [];
+    var panels = computed.rows.filter(function (r) { return r.type === 'panel'; });
+    var loads = computed.rows.filter(function (r) { return r.type === 'load'; });
+
+    rows.push({
+      id: 'panel:main', kind: 'panel',
+      label: 'لوحة رئيسية', labelEn: 'Main panel',
+      spec: computed.total.cable + ' · ' + computed.total.breaker + 'A',
+      unit: 'عدد', unitEn: 'no.', qty: 1
+    });
+    if (panels.length > 1) {
+      rows.push({ id: 'panel:sub', kind: 'panel', label: 'لوحات فرعية', labelEn: 'Sub-panels', spec: '—', unit: 'عدد', unitEn: 'no.', qty: panels.length - 1 });
+    }
+
+    var br = {};
+    computed.rows.forEach(function (r) { if (r.breaker) br[r.breaker] = (br[r.breaker] || 0) + 1; });
+    Object.keys(br).sort(function (a, b) { return a - b; }).forEach(function (k) {
+      rows.push({ id: 'brk:' + k, kind: 'breaker', label: 'قاطع ' + k + 'A', labelEn: 'Breaker ' + k + 'A', spec: (state.settings.insulation || '').toUpperCase(), unit: 'عدد', unitEn: 'no.', qty: br[k] });
+    });
+
+    var cb = {}, totalLen = 0;
+    computed.rows.forEach(function (r) {
+      var k = r.cable;
+      if (!cb[k]) cb[k] = 0;
+      cb[k] += (r.lengthM || 0);
+      totalLen += (r.lengthM || 0);
+    });
+    Object.keys(cb).forEach(function (k) {
+      rows.push({ id: 'cbl:' + k, kind: 'cable', label: 'كابل', labelEn: 'Cable', spec: k, unit: 'م.ط', unitEn: 'm', qty: Math.ceil(cb[k] * (1 + waste / 100)) });
+    });
+
+    var catNames = { light: ['نقاط إنارة', 'Lighting points'], power: ['نقاط مخارج', 'Power points'], hvac: ['نقاط تكييف', 'HVAC points'], motor: ['محركات/مضخات', 'Motors / pumps'], other: ['أحمال أخرى', 'Other loads'] };
+    var cats = {};
+    loads.forEach(function (r) { cats[r.cat] = (cats[r.cat] || 0) + 1; });
+    Object.keys(cats).forEach(function (c) {
+      var nm = catNames[c] || catNames.other;
+      rows.push({ id: 'pt:' + c, kind: 'point', label: nm[0], labelEn: nm[1], spec: 'حسب الجدول', unit: 'عدد', unitEn: 'no.', qty: cats[c] });
+    });
+
+    rows.push({ id: 'path:containment', kind: 'path', label: 'مواسير / مسارات (تقديري)', labelEn: 'Conduit / containment (est.)', spec: '= أطوال الكابلات × ١.٠٥', unit: 'م.ط', unitEn: 'm', qty: Math.ceil(totalLen * 1.05) });
+
+    var prices = (state.boq && state.boq.prices) || {};
+    rows.forEach(function (r) {
+      r.price = prices[r.id] != null ? prices[r.id] : null;
+      r.total = r.price != null ? r.price * r.qty : null;
+    });
+    return rows;
+  }
+
+  return {
+    design: design,
+    boq: boq,
+    compute: compute,
+    byId: byId,
+    voltageDrop: voltageDrop,
+    ampacity: ampacity,
+    resistance: resistance,
+    tempFactor: tempFactor,
+    groupFactor: groupFactor,
+    nextBreaker: nextBreaker,
+    groundSize: groundSize,
+    sizeLabel: sizeLabel,
+    cableLabel: cableLabel,
+    cableShort: cableShort,
+    loadPower: loadPower,
+    r1: r1,
+    r2: r2,
+    V3: V3,
+    V1: V1
+  };
+});
+</script>
+<script>/* محتوى الدليل الإرشادي — عربي مصري، عملي، منفصل تمامًا عن الحسابات */
+(function (root) {
+  var G = {
+    design: {
+      title: 'دليل التصميم الكهربي',
+      sub: 'خطوات التصميم بالترتيب: من حصر الأحمال لحد الجدول النهائي — مع القيم النموذجية والأخطاء الشائعة',
+      steps: [
+        {
+          t: '١. حصر الأحمال (Load Schedule)',
+          b: 'ابدأ من المخططات المعمارية والميكانيكية، وطلّع كل حمل لوحده في جدول: الاسم، القدرة، الجهد، عدد الأطوار، معامل القدرة، ومكانه. ما تبدأش تحسب كابل قبل ما الجدول يبقى كامل — أغلب أخطاء التصميم بتبدأ من حمل منسي (مضخة، أسانسير، طلمبة حريق، أو تكييف دور كامل).',
+          v: [
+            'إنارة: سكني ١٠–١٥ وات/م²، مكاتب ١٢–٢٠، تجاري ٢٠–٣٥، مخازن ٥–٨',
+            'مخارج عامة: ٢٠٠–٣٠٠ VA لكل مخرج، أو ١٠–١٥ وات/م²',
+            'تكييف: ١ طن تبريد ≈ ٣.٥ ك.وات كهربي، pf ≈ ٠.٨٥',
+            'مضخات ومحركات: خد القدرة من لوحة المحرك (nameplate) وبـ pf ≈ ٠.٨٥',
+            'أسانسير: من كتالوج الشركة (غالبًا ٥–١٥ ك.وات للمباني السكنية)'
+          ],
+          m: [
+            'حمل الحريق أو الطوارئ بينسى وهو بياخد مصدر مستقل',
+            'الخلط بين kW وkVA (kVA = kW ÷ pf)',
+            'حمل الميكانيكا بياخد من كتالوج قديم أو تقديري بدل الكتالوج الفعلي'
+          ]
+        },
+        {
+          t: '٢. معاملات الطلب والتنوع',
+          b: 'كل حمل مش بيشتغل بكامل قدرته طول الوقت. معامل الطلب (Kd) لكل نوع حمل، ومعامل التنوع بين اللوحات بيقللوا الحمل التصميمي — بس ما ينفعش تستخدمهم كذريعة تصغير مبالغ فيه، لأن ده بيسبب فصل قواطع وسخونية كابلات بعد التشغيل.',
+          v: [
+            'إنارة: ١.٠ (نادرًا ٠.٩)',
+            'مخارج: ٠.٦–٠.٨',
+            'تكييف: ٠.٨–٠.٩',
+            'محركات: ٠.٨، وخد أكبر محرك بـ ١.٠ (أو حسب تشغيل المحركات مع بعض)',
+            'ورش ومعدات: ٠.٥–٠.٧',
+            'تنوع بين لوحات الشقق/الأدوار: ٠.٦–٠.٨ (IEEE 141)',
+            'حريق/طوارئ: ١.٠ بدون تنوع'
+          ],
+          m: [
+            'تطبيق معامل الطلب على حمل الحريق أو الطوارئ',
+            'ضرب معامل الطلب في معامل التنوع مرتين على نفس الحمل',
+            'استخدام Kd صغير جدًا (٠.٤) لتوفير كابل، وبعدين اللوحة بتفصل'
+          ]
+        },
+        {
+          t: '٣. حساب التيار',
+          b: 'حوّل كل حمل لتيار تصميم. ثلاثي الأطوار: I = P ÷ (√٣ × ٤٠٠ × pf). أحادي الطور: I = P ÷ (٢٣٠ × pf). لو الحمل متسجل بالأمبير أصلًا (زي ما بيحصل في مخارج التكييف) خده زي ما هو. التيار الكلي للوحة = مجموع الـ kVA التصميمية ÷ (√٣ × ٤٠٠).',
+          v: [
+            '٣٠ ك.وات / pf ٠.٨٥ / ٤٠٠ فولت = ٥٠.٩ أمبير',
+            '٣ ك.وات / pf ٠.٩ / ٢٣٠ فولت = ١٤.٥ أمبير',
+            '١ ك.وات ≈ ١.٧ أمبير على ٤٠٠ فولت ٣ أطوار (pf ٠.٨٥)',
+            '١ ك.وات ≈ ٤.٣ أمبير على ٢٣٠ فولت (pf ٠.٨٥)'
+          ],
+          m: [
+            'نسيان pf فتطلع التيارات أقل من الحقيقة',
+            'توزيع الأحمال الأحادية على الأطوار بشكل غير متوازن (خلي الفرق ≤ ١٠٪)',
+            'حساب اللوحة بجمع الأمبيرات مباشرة بدل جمع الـ kVA'
+          ]
+        },
+        {
+          t: '٤. اختيار الكابل (سعة + هبوط جهد)',
+          b: 'الكابل بيتحدد بحاجتين مع بعض: السعة الحالية بعد التصحيح، والهبوط في الجهد. القاعدة: Iz = سعة الجدول × معامل الحرارة × معامل التجميع ≥ تيار القاطع (In). بعد كده احسب الهبوط تراكمي من المصدر لأبعد حمل: ٣٪ للفرع و٥٪ إجمالي (أو حسب الكود المختار).',
+          v: [
+            'حرارة مصر صيفًا ٤٠–٤٥°م → معامل ٠.٨٧–٠.٧٩ للـ PVC',
+            '٤ كابلات في ماسورة واحدة → معامل تجميع ٠.٨ تقريبًا',
+            'مقطع الأرضي: نفس المقطع لحد ١٦ مم²، وبعد كده نصف المقطع (IEC 60364-5-54)',
+            'لو المسافة أطول من ٤٠–٥٠ متر، الهبوط غالبًا هو اللي بيحدد المقطع مش السعة'
+          ],
+          m: [
+            'استخدام سعة الجدول بدون معاملات حرارة وتجميع (أشهر غلطة في مصر)',
+            'حساب الهبوط على الكابل الأخير بس، وتجاهل التراكمي',
+            'اختيار كابل ٤×١٦ لمحرك ٣٠ ك.وات والاطمئنان إن السعة كافية بدون مراجعة الهبوط'
+          ]
+        },
+        {
+          t: '٥. اختيار القاطع',
+          b: 'القاطع بيحمي الكابل مش الحمل: Ib ≤ In ≤ Iz. اختار أصغر سلسلة قياسية أكبر من أو تساوي تيار التصميم (٦، ١٠، ١٦، ٢٠، ٢٥، ٣٢، ٤٠، ٥٠، ٦٣، ٨٠، ١٠٠، ١٢٥، ١٦٠، ٢٠٠، ٢٥٠، ٣٢٠، ٤٠٠، ٦٣٠، ٨٠٠). وفي NEC السلاسل مختلفة (١٥، ٢٠، ٣٠، ٤٠، ٥٠، ٦٠، ٧٠، ٨٠، ١٠٠…).',
+          v: [
+            'MCB للدوائر الصغيرة (٦–٦٣ أمبير)، MCCB من ١٠٠ أمبير وطالع',
+            'منحنى B للإنارة والمقاومة، C للمخارج والمحركات الصغيرة، D للمحركات ذات تيار البدء العالي',
+            'المحرك: القاطع ١.٥–٢.٥ × تيار الحمل الكامل حسب نوع البدء',
+            'RCD ٣٠ مللي أمبير للمخارج، و٣٠٠ مللي للحريق'
+          ],
+          m: [
+            'اختيار قاطع أكبر من سعة الكابل (الكابل بيحرق والقاطع ما بيفصلش)',
+            'قاطع أقل من تيار التصميم → فصل متكرر',
+            'إهمال تيار البدء للمحركات (Inrush)'
+          ]
+        },
+        {
+          t: '٦. تنسيق الحمايات (Selectivity)',
+          b: 'القاطع الرئيسي لازم يفصل بعد القاطع الفرعي، مش معاه في نفس اللحظة. القاعدة العملية: القاطع الأعلى ≥ ١.٥–٢ × القاطع الأسفل في نفس المسار، مع مراجعة منحنيات الفصل من كتالوج الشركة (IEEE 242).',
+          v: [
+            'فرق درجة واحدة على الأقل بين القاطع الفرعي والرئيسي (٦٣ → ١٠٠)',
+            'نسبة ١.٥–٢ مناسبة للـ MCCB، وللـ MCB راجع المنحنى',
+            'محركات كبيرة: استخدم حماية حرارية منفصلة (overload relay)',
+            'أضف قاطع رئيسي للوحة كلها لو اللوحة أكبر من ٦–٨ دوائر'
+          ],
+          m: [
+            'قاطع رئيسي بنفس مقاس الفرعي',
+            'إهمال تنسيق الحماية في لوحات التوزيع الرئيسية',
+            'الاعتماد على القاطع كحماية زيادة حمل للمحرك بدل الأوفرلود'
+          ]
+        },
+        {
+          t: '٧. توزيع اللوحات والمسارات',
+          b: 'وزّع اللوحات قريبة من مركز الأحمال لتقليل أطوال الكابلات والهبوط. اللوحة الرئيسية عند مصدر التغذية، والفرعية في كل دور أو منطقة. وازن الأطوار على الثلاثة، وخلي أطول مسار محسوب بالهبوط التراكمي.',
+          v: [
+            'أقصى طول تغذية للوحة فرعية عادة ٣٠–٦٠ متر (بعدها الهبوط بيحكم)',
+            'ارتفاع اللوحة ١.٤–١.٨ متر من مستوى التشطيب (حسب الحجم)',
+            'سيب مساحة احتياطية ٢٠–٢٥٪ في اللوحة',
+            'فرق تحميل الأطوار ≤ ١٠٪'
+          ],
+          m: [
+            'لوحة واحدة كبيرة في آخر المبنى ومسارات راجعة لكل الأدوار',
+            'عدم ترك مساحة للتوسع',
+            'لوحات في أماكن رطبة أو بدون تهوية'
+          ]
+        },
+        {
+          t: '٨. الجدول النهائي والمراجعة',
+          b: 'اطلع جدول واحد نهائي: كل لوحة، كل حمل، التيار، القاطع، الكابل، الطول، الهبوط، والملاحظات. راجعه على ٣ محاور: السعة، الهبوط التراكمي، وتنسيق الحماية. الجدول ده هو اللي بيتحوّل لشوب دروينج ولجدول المشتريات.',
+          v: [
+            'راجع كل قاطع: In ≤ Iz',
+            'راجع كل حمل: الهبوط التراكمي ≤ ٥٪',
+            'راجع أطوار كل لوحة: متوازنة',
+            'راجع أحمال الطوارئ: مصدر مستقل'
+          ],
+          m: [
+            'جدول في الإكسل ورسومات بمقاسات مختلفة',
+            'عدم تحديث الجدول بعد تعديل الأحمال',
+            'إرسال الجدول بدون اسم الكود والطبعة المستخدمة'
+          ]
+        }
+      ]
+    },
+
+    shop: {
+      title: 'دليل الشوب دروينج',
+      sub: 'إيه اللي لازم يظهر في الشوب دروينج الكهربي، وإمتى تحتاجه ومين يعتمده',
+      steps: [
+        {
+          t: 'إيه هو الشوب دروينج أصلًا؟',
+          b: 'الشوب دروينج (Shop Drawings) هي الرسومات التنفيذية اللي المقاول بينفذ منها فعليًا. مش رسم تصميمي فيه فكرة، ده رسم فيه مقاسات ومسارات ومناسيب وتفاصيل تثبيت، وبيمشي معاه جدول كميات. أي حاجة مش موضحة فيه، الفني في الموقع هيجتهد فيها — وده مصدر أغلب مشاكل التنفيذ.',
+          v: ['مقاس الورقة: A1 أو A3 للطباعة الموقعية', 'مقياس ١:٥٠ أو ١:١٠٠ للتوزيع، و١:٢٠ للتفاصيل'],
+          m: ['استخدام الرسومات التصميمية في التنفيذ من غير شوب دروينج', 'شوب دروينج بدون مناسيب أو مقاسات']
+        },
+        {
+          t: '١. الغلاف والرموز والملاحظات',
+          b: 'أول ورقة فيها اسم المشروع، رقم الإصدار (Rev)، التاريخ، اسم المصمم والمراجع، لوحة الرموز (Legend) المستخدمة، والملاحظات العامة (مواصفات الكابلات، الارتفاعات، الاختبارات). الرموز لازم تكون موحدة في كل الورق ومطابقة للمواصفة المتفق عليها.',
+          v: ['Rev لكل تعديل + سجل تعديلات', 'Legend فيه كل رمز مستخدم فعليًا', 'ملاحظات: نوع الكابل، طريقة التمديد، اختبار العزل'],
+          m: ['رموز مختلفة بين ورقة وورقة', 'نسخة قديمة في الموقع بدون Rev']
+        },
+        {
+          t: '٢. مخططات التوزيع',
+          b: 'الورق الأساسي: Single Line Diagram للوحات (المصدر ← الرئيسية ← الفرعية ← الدوائر)، وPower Layout (مواقع المخارج والقوى)، وLighting Layout (الإنارة والمفاتيح)، ومخطط الأرضي والحماية من الصواعق، وRiser Diagram للعمودي بين الأدوار.',
+          v: ['SLD فيه: القاطع، الكابل، الطول، الحمل، الهبوط', 'Power/lighting منفصلين أو مدمجين حسب حجم المشروع', 'Riser لكل عمود تغذية'],
+          m: ['SLD بدون أطوال كابلات', 'رسم الإنارة بدون ربط المفاتيح بالدوائر']
+        },
+        {
+          t: '٣. مواقع اللوحات ومسارات الكابلات',
+          b: 'كل لوحة لها موقع بمقاسها وارتفاعها والمسافة من التشطيب. المسارات (Tray / Trunking / Conduit) بتبقى مرسومة بمقاسها ومنسوبها، وفتحات الاختراق في الحوائط والبلاطات بمواقعها. أي تعارض مع المعماري أو الإنشائي بيتحل هنا مش في الموقع.',
+          v: ['ارتفاع الصينية من ٢.٧–٣.٠ متر حسب المسار', 'مسافة الصواني عن بعضها ٢٠٠–٣٠٠ مم لو متوازية', 'فتحات الاختراق معزولة ومقاسة'],
+          m: ['مسارات فوق بعضها بدون مسافة تفتيش', 'فتحات في كمرات بدون تنسيق إنشائي']
+        },
+        {
+          t: '٤. تفاصيل التركيب',
+          b: 'ورق التفاصيل: تثبيت الصواني والمواسير، التقاطع بين المسارات، تركيب اللوحات، تفاصيل الأرضي (earth bar، bonds)، وتفاصيل الدخول للوحة. كل تفصيلة بمقاسات ومسامير وخامات.',
+          v: ['مسافة تثبيت الصينية كل ١.٥–٢ متر', 'نصف قطر انحناء الكابل ≥ ٨–١٢ × القطر', 'أرضي اللوحة بمقطع حسب الكود'],
+          m: ['تفاصيل عامة بدون مقاسات', 'إهمال انحناء الكابل في المسارات الضيقة']
+        },
+        {
+          t: '٥. الجداول',
+          b: 'كل شوب دروينج لازم معاه: جدول أحمال، جدول كابلات، جدول قواطع، وجدول كميات. الجدول هو المرجع، والرسم لازم يطابقه ١٠٠٪ — أي اختلاف بين الرسم والجدول بيتحول لمشكلة تنفيذ.',
+          v: ['جدول الكابلات: من/إلى، النوع، المقطع، الطول', 'جدول القواطع: النوع، التيار، المنحنى', 'BOQ مرتبط بالمقاسات'],
+          m: ['جدول مش محدث بعد تعديل المسار', 'مقاسات على الرسم مخالفة للجدول']
+        },
+        {
+          t: '٦. المناسيب والإحداثيات والتنسيق',
+          b: 'كل عنصر له منسوب (Level) وإحداثيات أو مسافة من محور. التنسيق مع المعماري (فتحات وارتفاعات)، والإنشائي (فتحات وفتحات الكمرات)، والميكانيكا (تعارضات المسارات مع الدكتات والمواسير). التعارضات بتتحل بـ Clash Detection قبل التنفيذ.',
+          v: ['منسوب كل مسار مكتوب', 'مسافة من المحاور لكل لوحة', 'اجتماع تنسيق MEP قبل الإصدار'],
+          m: ['رسم بدون مناسيب', 'مسار كهربائي فوق دكت مباشرة بدون مسافة'],
+        },
+        {
+          t: '٧. إمتى تحتاج شوب دروينج ومين يعتمدها؟',
+          b: 'أي مشروع تنفيذي بعد التعاقد، وأي مشروع Design-Build، وأي تعديل في الموقع. الاعتماد: المقاول (إعداد) ← الاستشاري/المهندس المسؤول (مراجعة واعتماد) ← المالك لو مطلوب في العقد. مفيش تنفيذ قبل ختم الاعتماد (Approved / Approved as Noted).',
+          v: ['دورة الاعتماد: Submitted → Reviewed → Approved', 'مدة المراجعة عادة ٧–١٤ يوم حسب العقد', 'As-Built بعد التنفيذ'],
+          m: ['تنفيذ برسم غير معتمد', 'اعتماد شفهي بدون ختم', 'عدم تحديث As-Built']
+        }
+      ]
+    },
+
+    revit: {
+      title: 'الريڤيت والـBIM للمهندس الكهربي',
+      sub: 'يعني إيه BIM، وإزاي الريڤيت بيشتغل في الكهرباء، وإيه الفرق بينه وبين أوتوكاد',
+      steps: [
+        {
+          t: 'BIM يعني إيه؟',
+          b: 'BIM مش برنامج، ده طريقة شغل: موديل ثلاثي الأبعاد كل عنصر فيه بيانات (نوع، مقاس، حمل، دائرة) مش خطوط بس. النتيجة إن الجداول بتتولد من الموديل تلقائيًا، والتعارضات بتظهر قبل التنفيذ. الريڤيت هو أشهر أداة BIM في الميكانيكا والكهرباء.',
+          v: ['LOD 200/300/400: مستوى تفصيل الموديل', 'IFC: صيغة تبادل بين البرامج'],
+          m: ['استخدام الريڤيت كأوتوكاد ٣D (رسم بدون بيانات)', 'موديل بدون Load Classification']
+        },
+        {
+          t: 'Families — عائلات العناصر',
+          b: 'كل عنصر في الريڤيت عائلة (Family): لمبة، مخرج، لوحة، مفتاح، جهاز تكييف. العائلة لها نوع (Type) بمقاسات وبيانات كهربية. لازم مكتبة عائلات قياسية للمشروع، وأي عائلة جديدة تتضاف للـ Template.',
+          v: ['Family Types: مقاسات مختلفة بنفس العائلة', 'Shared Parameters: بيانات إضافية (VA، Voltage، Circuit)'],
+          m: ['عائلات Generic بدون بيانات كهربية', 'تكرار العائلات بنفس الاسم']
+        },
+        {
+          t: 'الدوائر والـPanel Schedule',
+          b: 'بتربط الأجهزة بدوائر (Electrical Circuits) وكل دائرة بتتجمع في لوحة. الـ Panel Schedule بيتولد تلقائيًا: رقم الدائرة، الوصف، الحمل، الأطوار. ده بيوفر وقت كبير في جداول الأحمال، بس القيم لازم تتراجع.',
+          v: ['Circuit Naming والـ Load Classification', 'Panel Schedule Template حسب الكود', 'Demand Factor لكل Classification'],
+          m: ['الاعتماد على الريڤيت في جمع الأحمال بدون مراجعة', 'دوائر غير مربوطة بلوحة (unassigned)']
+        },
+        {
+          t: 'Conduits وCable Trays',
+          b: 'المواسير والصواني بتترسم كعناصر حقيقية بمقاساتها، وبتشتغل مع الـ Connectors. ده بيخلي حساب المسارات والكميات دقيق، والتنسيق مع الميكانيكا ممكن.',
+          v: ['Conduit Types: PVC، EMT، RGS', 'Cable Tray Fittings والمقاسات القياسية', 'Slope/Height لكل مسار'],
+          m: ['مسارات بدون Fittings', 'مسارات بدون مناسيب']
+        },
+        {
+          t: 'الـConnectors وSystem Browser',
+          b: 'الـ Connectors بتربط العناصر ببعضها (لوحة ← دائرة ← أجهزة)، والـ System Browser بيوريك شجرة الأنظمة: كل لوحة ودوائرها والأجهزة المربوطة. أي جهاز مش مربوط بيظهر لوحده — وده أسرع فحص لاكتمال الموديل.',
+          v: ['Electrical Equipment ← Panel ← Circuits ← Devices', 'Unconnected elements في System Browser'],
+          m: ['أجهزة غير مربوطة', 'دوائر مكررة أو متقاطعة']
+        },
+        {
+          t: 'حساب الأحمال جوه الريڤيت',
+          b: 'الريڤيت بيجمع الأحمال حسب الـ Load Classification ومعامل الطلب، وبيطلع Panel Schedule وLoad Summary. بس هو مش بيختار كابل ولا قاطع ولا بيحسب هبوط جهد — التصميم الفعلي لسه شغل المهندس (وهنا بتيجي الحاسبة دي).',
+          v: ['Load Classification: Lighting، Power، HVAC', 'Demand Factor لكل Classification', 'Total Connected / Demand Load'],
+          m: ['افتراض إن الريڤيت بيصمم الكابلات', 'عدم مراجعة النتائج مع جدول مستقل']
+        },
+        {
+          t: 'Worksets وClash Detection',
+          b: 'في المشاريع الكبيرة الشغل بيتقسم Worksets (كهرباء/ميكانيكا/معماري) عشان أكتر من مهندس يشتغل في نفس الموديل. الـ Clash Detection (Revit أو Navisworks) بيطلع التعارضات بين المسارات والعناصر الإنشائية والميكانيكية قبل التنفيذ.',
+          v: ['Worksets حسب التخصص أو المنطقة', 'Clash Report أسبوعي في مشاريع MEP', 'Navisworks للـ Federated Model'],
+          m: ['شغل مركزي بدون Worksets', 'تجاهل تقرير التعارضات']
+        },
+        {
+          t: 'التصدير والفرق عن أوتوكاد',
+          b: 'من الريڤيت بتصدّر Sheets لـ PDF وDWG، وجداول لـ Excel. الفرق عن أوتوكاد: أوتوكاد رسم ٢D سريع وخفيف، والريڤيت موديل ببيانات وجداول تلقائية وتعارضات — بس أثقل وأبطأ في التعديلات الصغيرة ومحتاج مكتبة عائلات وStandard.',
+          v: ['Revit: Sheets + Schedules + DWG/PDF', 'AutoCAD: أسرع في تعديل صغير، وأضعف في الجداول', 'Hybrid: ريڤيت للموديل وأوتوكاد للتفاصيل'],
+          m: ['تصدير DWG بدون Layer Standard', 'شوب دروينج من موديل LOD 200']
+        }
+      ]
+    },
+
+    qs: {
+      title: 'الحصر والكميات (QS / BOQ)',
+      sub: 'إزاي تحصر من المخططات، وتعمل جدول كميات وأسعار، وتربطه بالمستخلص — وقيم الهالك والاحتياطي',
+      steps: [
+        {
+          t: '١. الحصر من المخططات — عدّ النقاط',
+          b: 'ابدأ بعدّ الرموز على المخططات: لمبات، برايز، مفاتيح، نقاط تكييف، لوحات. استخدم جدول عدّ لكل دور على حدة، وبعدين اجمع. أي رمز مش في الـ Legend بيتسأل عنه قبل ما يتعد — الرمز الغامض بيتحول لفرق كميات في المستخلص.',
+          v: [
+            'عدّ لكل دور + جدول إجمالي لكل نوع نقطة',
+            'المفاتيح: عدد + عدد الـ gangs (مفتاح واحد / اثنين / ثلاثة)',
+            'نقاط التكييف: FCU / Split / Package بعددها وسعتها',
+            'اللوحات: عدد + عدد الدوائر + المكونات'
+          ],
+          m: ['عدّ من الرسم التصميمي بدون مراجعة الشوب دروينج', 'نسيان نقاط السطح أو البدرومات أو الجراج']
+        },
+        {
+          t: '٢. أطوال المواسير والمسارات',
+          b: 'قِس المسارات بالمقياس (Scale) على المخطط، وللعمودي احسب ارتفاع الدور + المسافة للسقف. المواسير عادة أطول من الكابل في نفس المسار بسبب الانحناءات والدخول في الصناديق — خد احتياطي.',
+          v: [
+            'ماسورة/مسار ≈ طول الكابل الأفقي × ١.٠٥',
+            'دخول الصندوق: ٠.٣–٠.٥ م لكل نقطة',
+            'العمودي بين الأدوار: ارتفاع الدور + ٠.٥–١ م',
+            'هالك المواسير ٥–٨٪'
+          ],
+          m: ['قياس بالمسطرة على نسخة PDF بدون مقياس صحيح', 'إهمال المسافات الرأسية والانحناءات']
+        },
+        {
+          t: '٣. أطوال الكابلات',
+          b: 'طول الكابل = طول المسار + احتياطي الهالك + مسافة الدخول في اللوحة (٢–٣ م لكل طرف). الكابلات الكبيرة (Feeder) بتزيد فيها نسبة الهالك بسبب صعوبة اللف والقطع، والكابلات الصغيرة بتزيد فيها نسبة الدخول للنقاط.',
+          v: [
+            'هالك الكابلات: ٥–١٠٪ للمسارات الطويلة، ١٠–١٥٪ للدوائر الصغيرة',
+            'دخول اللوحة: ٢–٣ م لكل طرف',
+            'مراعاة الانحناء: + ٠.٥ م لكل كابل كبير عند كل انحناءة',
+            'احتياطي تصميم للتوسع: ١٠٪ في المشاريع الكبيرة'
+          ],
+          m: ['حساب الطول الأفقي فقط بدون العمودي', 'عدم إضافة احتياطي فيطلع الكابل ناقص في النص']
+        },
+        {
+          t: '٤. جدول BOQ منظّم',
+          b: 'الجدول لازم يكون قابل للمراجعة والمقارنة: بند، مواصفة، وحدة، كمية، سعر وحدة، إجمالي. افصل البنود بالوحدة الصحيحة (م.ط للكابل، عدد للقاطع، عدد لوحة للوحة) واكتب المواصفة كاملة (النوع، المقطع، الجهد).',
+          v: [
+            'وحدات: م.ط / عدد / عدد لوحة / مجموعة',
+            'المواصفة: ٤×١٦ مم² نحاس PVC ٠.٦/١ ك.ف',
+            'سعر الوحدة شامل/غير شامل التركيب — حدد',
+            'إجمالي البند = الكمية × سعر الوحدة'
+          ],
+          m: ['بنود مدمجة (كابل + ماسورة + تركيب) مش قابلة للمقارنة', 'نسيان بنود التركيب والاختبار']
+        },
+        {
+          t: '٥. معاملات الهالك والاحتياطي',
+          b: 'الهالك (Waste) مش رفاهية — هو الفرق بين الكمية المحسوبة والكمية المستهلكة فعليًا. الاحتياطي (Contingency) حاجة تانية: بتحوط للتوسع أو التعديل. الاتنين بيتكتبوا صريحين في BOQ.',
+          v: [
+            'كابلات: ٥–١٠٪ (دوائر صغيرة ١٠–١٥٪)',
+            'مواسير ومسارات: ٥–٨٪',
+            'أسلاك داخل المواسير: ١٠–١٥٪',
+            'أجهزة ولوحات: ٢–٣٪',
+            'احتياطي تصميم: ٥–١٠٪ حسب مرحلة المشروع'
+          ],
+          m: ['تطبيق الهالك على الأجهزة زي الكابلات', 'عدم ذكر نسبة الهالك في الجدول']
+        },
+        {
+          t: '٦. حصر التصميم vs حصر ما بعد التنفيذ',
+          b: 'حصر التصميم (Design Take-off) تقديري من المخططات، وبيستخدم في الميزانية والمقارنة. حصر ما بعد التنفيذ (As-Built / Actual) من الموقع والـ As-Built drawings، وهو اللي بيتحاسب عليه فعليًا. الفرق بينهم هو اللي بيتحول لمطالبة أو خصم.',
+          v: ['Design take-off: ±١٠–١٥٪', 'As-Built: دقة عالية بشرط تحديث المخططات', 'سجّل أي تعديل موقعي بأمر تغيير (Variation)'],
+          m: ['مقارنة حصر التصميم بحصر التنفيذ بدون تحديث المخططات', 'تنفيذ إضافي بدون أمر تغيير مكتوب']
+        },
+        {
+          t: '٧. الربط بالمستخلص (Progress Invoice)',
+          b: 'المستخلص بيتحسب من الكميات المنفذة فعليًا × سعر الوحدة، مش من نسبة زمنية. اربط كل بند بنسبة إنجاز موثقة (معاينة/صور/توقيع), وطبّق خصم الضمان (Retention) والدفعة المقدمة حسب العقد.',
+          v: [
+            'نسبة الإنجاز لكل بند على حدة',
+            'Retention عادة ٥–١٠٪ يُخصم من كل مستخلص',
+            'الدفعة المقدمة تُسترد تدريجيًا (عادة ١٠–٢٠٪ من كل مستخلص)',
+            'اعتماد الاستشاري قبل الصرف'
+          ],
+          m: ['مستخلص بنسبة زمنية بدون كميات', 'عدم خصم الضمان أو استرداد المقدمة']
+        },
+        {
+          t: '٨. الحساب التلقائي من بيانات المشروع',
+          b: 'التطبيق بيطلّع الكميات مباشرة من بيانات اللوحات والأحمال: عدد النقاط لكل نوع، عدد القواطع بمقاساتها، أطوال الكابلات من أطوال المسارات + نسبة هالك بتحددها، وعدد اللوحات. تقدر تعدّل سعر الوحدة وتصدّر الجدول Excel أو PDF.',
+          v: [
+            'تبويب «الكميات» فيه الجدول بالأسعار',
+            'نسبة الهالك قابلة للتعديل (افتراضي ١٠٪)',
+            'تصدير CSV يفتح في Excel، وPDF للطباعة',
+            'الكميات تقديرية — راجعها مع المخططات قبل الشراء'
+          ],
+          m: ['الاعتماد على الكميات التلقائية بدون مراجعة المخططات', 'نسيان بنود التركيب والاختبار في التسعير']
+        }
+      ]
+    },
+
+    hvac: {
+      title: 'التكييف من ناحية الكهرباء',
+      sub: 'تغذية FCU/AHU/Chiller/Package، تيار البدء، دوائر التحكم والإنترلوك، وجدول الوحدة → السعة → التيار → القاطع → الكابل',
+      steps: [
+        {
+          t: '١. من سعة التبريد للقدرة الكهربية',
+          b: 'الوحدة الأساسية هي طن التبريد (TR) = ٣.٥١٧ ك.وات تبريد. القدرة الكهربية = سعة التبريد ÷ معامل الأداء (COP/EER). الوحدات الصغيرة (Split/FCU) COP ≈ ٢.٨–٣.٢، والـ Package ≈ ٢.٨–٣.٠، والـ Chiller ≈ ٤.٥–٥.٥ (بس لازم تضيف المضخات وأبراج التبريد).',
+          v: [
+            '١ TR تبريد = ٣.٥١٧ ك.وات تبريد',
+            'Split/FCU: ١ TR ≈ ١.١–١.٣ ك.وات كهربي (COP ≈ ٣)',
+            'Package: ١ TR ≈ ١.٢–١.٣ ك.وات',
+            'Chiller: ١ TR ≈ ٠.٦–٠.٧٥ ك.وات + المضخات (٠.١–٠.٢ ك.وات/TR)',
+            'معامل القدرة: ٠.٨٥–٠.٩ (أو استخدم كتالوج الوحدة)'
+          ],
+          m: [
+            'استخدام ١ TR = ١ ك.وات كهربي (تقدير متحفظ جدًا يكبر الكابلات والقواطع)',
+            'نسيان مضخات وأبراج التبريد في حمل الـ Chiller',
+            'إهمال الـ COP في الوحدات الكبيرة (الفرق يوصل ٤٠٪)'
+          ]
+        },
+        {
+          t: '٢. التيار والتغذية',
+          b: 'بعد ما تطلع القدرة الكهربية، احسب التيار: ثلاثي الأطوار I = kW × ١٠٠٠ ÷ (١.٧٣٢ × ٤٠٠ × pf)، وأحادي I = kW × ١٠٠٠ ÷ (٢٣٠ × pf). الوحدات الصغيرة (حتى ٣–٤ TR) غالبًا أحادي، والكبيرة ثلاثي. راجع كتالوج الوحدة: فيه أقصى تيار (FLA/MCA) وده اللي بتصمم عليه مش التيار النظري.',
+          v: [
+            '١٢٠٠٠ BTU (١ TR) سبليت: ≈ ١.٢ ك.وات / ٥.٥ أمبير على ٢٣٠ فولت',
+            'FCU ٣ TR ثلاثي: ≈ ٣.٦ ك.وات / ٦.٥ أمبير',
+            'Package ٢٠ TR: ≈ ٢٤ ك.وات / ٤١ أمبير على ٤٠٠ فولت',
+            'استخدم MCA (Minimum Circuit Ampacity) من الكتالوج'
+          ],
+          m: ['حساب من TR مباشرة بدون كتالوج', 'استخدام تيار نظري أقل من MCA']
+        },
+        {
+          t: '٣. تيار البدء وأثره',
+          b: 'المحرك عند البدء بيسحب عدة أمثال التيار المقنن، والكابل مش بيتصمم على تيار البدء (لأنه لحظي) لكن القاطع والهبوط في الجهد بيتأثروا. البدء المباشر (DOL) ٦–٨ ×، Star-Delta ٢.٥–٣ ×، Soft starter ٢–٣ ×، VFD ١.١–١.٥ ×.',
+          v: [
+            'DOL: ٦–٨ × FLC',
+            'Star-Delta: ٢.٥–٣ ×',
+            'Soft starter: ٢–٣ × (وقت بدء أطول)',
+            'VFD: ١.١–١.٥ ×',
+            'هبوط الجهد عند البدء: ≤ ١٠–١٥٪ على أطراف المحرك'
+          ],
+          m: [
+            'اختيار قاطع بمنحنى C لمحرك DOL كبير → فصل عند البدء',
+            'كابل مصمم على تيار البدء → مقطع مبالغ فيه بدون داعي',
+            'إهمال هبوط الجهد عند بدء أكبر محرك في اللوحة'
+          ]
+        },
+        {
+          t: '٤. دوائر التحكم والإنترلوك',
+          b: 'جانب كتير من المهندسين بينساه: دائرة التحكم. الترموستات، مشغل الصمام (valve actuator)، مشغل الدامبر، إنترلوك مع إنذار الحريق، والـ BMS. دي دوائر ٢٤ فولت أو ٢٢٠ فولت وكابلات تحكم منفصلة عن كابلات القدرة.',
+          v: [
+            'ترموستات: ٢٤ فولت (سلك ٢×٠.٧٥ أو ٢×١ مم²)',
+            'Valve actuator: ٣ أسلاك (فتح/قفل/محايد) أو ٠–١٠ فولت',
+            'إنترلوك إنذار حريق: قفل الوحدة عند الإنذار عبر Relay/Contactor',
+            'BMS: BACnet/Modbus أو ٠–١٠ فولت — كابل محمي (shielded)',
+            'التحكم منفصل عن القدرة بمسافة ≥ ٣٠٠ مم'
+          ],
+          m: [
+            'مد كابل التحكم في نفس الماسورة مع القدرة (تشويش)',
+            'نسيان إنترلوك إنذار الحريق في الشوب دروينج',
+            'عدم ترك نقاط BMS في الـ BOQ'
+          ]
+        },
+        {
+          t: '٥. الكابلات والمسارات للسطح',
+          b: 'وحدات السطح (Condensing units / Package) بتبقى بعيدة عن اللوحة، فالهبوط في الجهد بيحكم مش السعة. استخدم كابل مقاوم للشمس (XLPE/UV) أو ماسورة، ومسار مستقل عن كابلات القدرة الكبيرة، وارتفاع مناسب للتفتيش.',
+          v: [
+            'هبوط الجهد للفرع ≤ ٣٪ (والكلي ≤ ٥٪)',
+            'كابل مقاوم للأشعة فوق البنفسجية أو داخل ماسورة على السطح',
+            'ارتفاع المسار ٢.٧–٣ م أو على حوامل',
+            'مسافة تفتيش ٣٠٠ مم من الدكتات'
+          ],
+          m: ['كابل عادي على السطح بدون حماية', 'مسار مشترك مع كابلات كبيرة بدون مسافة'],
+        },
+        {
+          t: '٦. جدول الوحدة → السعة → القدرة → التيار → القاطع → الكابل',
+          b: 'ده الجدول اللي بيتحط في الشوب دروينج والـ BOQ. الأرقام تقديرية للتخطيط المبدئي، ولازم تتأكد من كتالوج الوحدة الفعلي (MCA/MOP) قبل الشراء.',
+          v: [
+            'FCU ١ TR / ٢٣٠ فولت: ١.٢ ك.وات → ٦.٣ أمبير → قاطع ١٠ أمبير → ٣×٢.٥ مم²',
+            'FCU ٣ TR / ٤٠٠ فولت: ٣.٦ ك.وات → ٦.٥ أمبير → قاطع ١٦ أمبير → ٥×٢.٥ مم²',
+            'Package ١٠ TR / ٤٠٠ فولت: ١٢ ك.وات → ٢١ أمبير → قاطع ٣٢ أمبير → ٥×٦ مم²',
+            'Package ٢٠ TR / ٤٠٠ فولت: ٢٤ ك.وات → ٤١ أمبير → قاطع ٥٠ أمبير → ٥×١٦ مم²',
+            'Chiller ١٠٠ TR: ٧٠ ك.وات (بدون مضخات) → ١٢٠ أمبير → قاطع ١٦٠ أمبير → ٤×٧٠+٣٥ مم²'
+          ],
+          m: [
+            'نسيان VFD أو Soft starter في الجدول',
+            'عدم مراجعة MOP (Maximum Overcurrent Protection) من الكتالوج',
+            'تصميم الكابل على الحمل النظري بدون احتياطي ٢٥٪'
+          ]
+        }
+      ]
+    }
+  };
+  if (typeof module !== 'undefined' && module.exports) module.exports = G;
+  root.SLD_GUIDE = G;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+</script>
+<script>/* UI strings (Arabic / English) */
+(function (root) {
+  var L = {
+    ar: {
+      appTitle: 'سنجل لاين',
+      appSub: 'حساب وتصميم لوحات التوزيع ورسم الـ SLD',
+      tabQuick: 'حاسبة سريعة',
+      tabData: 'اللوحات',
+      quickTitle: 'حاسبة سريعة — قدرة ← كابل وقاطع',
+      powerLabel: 'القدرة',
+      voltageLabel: 'الجهد (فولت)',
+      lengthLabel: 'طول الكابل (م)',
+      methodLabel: 'طريقة التركيب',
+      tempLabel: 'حرارة الجو °C',
+      groupLabel: 'كابلات في نفس المسار',
+      resLoad: 'الحمل',
+      resCurrent: 'التيار',
+      resBreaker: 'القاطع',
+      resCable: 'الكابل',
+      resVd: 'هبوط الجهد',
+      coresTxt: 'أوتار + أرضي',
+      tabBoq: 'الكميات',
+      boqTitle: 'جدول الكميات والأسعار (BOQ)',
+      boqItem: 'البند',
+      boqSpec: 'المواصفة',
+      boqUnit: 'الوحدة',
+      boqQty: 'الكمية',
+      boqPrice: 'سعر الوحدة',
+      boqTotal: 'الإجمالي',
+      boqGrand: 'الإجمالي العام',
+      boqWaste: 'هالك %',
+      boqExportCsv: 'تصدير Excel (CSV)',
+      boqNote: 'الكميات محسوبة تلقائيًا من بيانات المشروع (أطوال المسارات + نسبة الهالك). تقديرية للمساعدة في التسعير — راجعها على المخططات وأضف بنود التركيب والاختبار قبل الشراء.',
+      category: 'النوع',
+      catLight: 'إنارة',
+      catPower: 'مخارج',
+      catHvac: 'تكييف',
+      catMotor: 'محرك',
+      catOther: 'أخرى',
+      tabResults: 'النتائج',
+      tabSld: 'الرسم',
+      tabGuide: 'إرشادي',
+      guideTitle: 'الدليل الإرشادي',
+      gValues: 'قيم نموذجية',
+      gMistakes: 'أخطاء شائعة',
+      pdf: 'تصدير PDF',
+      svg: 'تحميل SVG',
+      reset: 'مشروع جديد',
+      projectName: 'اسم المشروع',
+      settings: 'إعدادات التصميم',
+      insulation: 'العزل',
+      method: 'طريقة التمديد',
+      temp: 'حرارة الجو °C',
+      groupCount: 'عدد الدوائر المجمعة',
+      groupArr: 'التجميع',
+      groupedBunched: 'محزومة / متلامسة',
+      groupedLayer: 'طبقة واحدة على سطح',
+      vdBranch: 'حد الهبوط للفرع %',
+      vdTotal: 'حد الهبوط الكلي %',
+      system: 'النظام',
+      systemValue: '400 فولت 3 أطوار 50 هرتز + 230 فولت أحادي',
+      panels: 'اللوحات والأحمال',
+      addPanel: '+ لوحة فرعية',
+      addLoad: '+ حمل',
+      del: 'حذف',
+      name: 'الاسم',
+      unit: 'الوحدة',
+      rating: 'القدرة',
+      phases: 'الأطوار',
+      pf: 'معامل القدرة',
+      kd: 'معامل الطلب',
+      length: 'الطول م',
+      distFromParent: 'المسافة من اللوحة الأم (م)',
+      panelDiv: 'معامل تنوع اللوحة',
+      source: 'المصدر',
+      totalConnected: 'القدرة المركبة',
+      totalDesign: 'القدرة التصميمية',
+      mainCurrent: 'تيار اللوحة الرئيسية',
+      mainBreaker: 'القاطع الرئيسي',
+      mainCable: 'كابل التغذية',
+      maxVd: 'أقصى هبوط جهد',
+      warnCount: 'تحذيرات',
+      colName: 'الاسم',
+      colPanel: 'تابع لـ',
+      colType: 'النوع',
+      colKW: 'kW',
+      colKVA: 'kVA',
+      colPF: 'PF',
+      colKd: 'Kd',
+      colPh: 'أطوار',
+      colIb: 'تيار A',
+      colIn: 'قاطع A',
+      colCable: 'الكابل',
+      colLen: 'طول م',
+      colIz: 'Iz A',
+      colVd: 'هبوط %',
+      colCum: 'تراكمي %',
+      colStatus: 'الحالة',
+      ok: 'سليم',
+      warn: 'راجع',
+      typeLoad: 'حمل',
+      typePanel: 'لوحة',
+      noteAmp: 'أكبر مقطع متاح مش كافي — قسّم الحمل أو زوّد مصدر تاني',
+      noteVd: 'هبوط الجهد عالي حتى بأكبر مقطع — قصّر المسافة أو ارفع حد الهبوط',
+      noteCum: 'الهبوط التراكمي تعدّى الحد الكلي',
+      noteBreaker: 'التيار أكبر من 800 أمبير — خارج نطاق السلاسل القياسية هنا',
+      howTitle: 'إزاي بيحسب؟ والفروض المستخدمة',
+      howBody: '<b>التيار:</b> ثلاثي الأطوار I = P ÷ (√3 × 400 × pf) — أحادي I = P ÷ (230 × pf).<br>' +
+        '<b>القاطع:</b> أصغر سلسلة قياسية ≥ تيار التصميم (6…800A)، والقاعدة Ib ≤ In ≤ Iz.<br>' +
+        '<b>الكابل:</b> أصغر مقطع يحقق Iz = سعة الجدول × معامل الحرارة × معامل التجميع ≥ In، ومع الهبوط في الجهد في نفس الوقت.<br>' +
+        '<b>هبوط الجهد:</b> ثلاثي ΔV = √3 × I × L × (R·cosφ + X·sinφ) — أحادي ΔV = 2 × I × L × (R·cosφ + X·sinφ)، والمقاومة R من قيم IEC 60228 عند 20°م معدّلة لحرارة التشغيل (70° PVC / 90° XLPE)، X = 0.08 Ω/km.<br>' +
+        '<b>جداول السعة:</b> IEC 60364-5-52 — نحاس، طرق التمديد B1/B2/C/E، 2 أو 3 موصلات محمّلة، ودرجة مرجعية 30°م.<br>' +
+        '<b>الفروض:</b> الأحمال موزّعة بالتساوي على الأطوار، معامل القدرة لكل حمل كما أُدخل، مقطع الأرضي حسب IEC 60364-5-54، وطول الكابل هو المسافة الأفقية من اللوحة الأم.',
+      disclaimer: 'نتائج إرشادية للمساعدة في التصميم — لازم مراجعة واعتماد المهندس المسؤول قبل التنفيذ.',
+      diagramHint: 'اسحب أفقياً لعرض الرسم كامل، واستخدم + / − للتكبير.',
+      printSld: 'مخطط الخط الواحد (Single Line Diagram)',
+      printTable: 'جدول الأحمال والكابلات والقواطع',
+      printDate: 'التاريخ',
+      printRev: 'نسخة',
+      printTotal: 'الإجمالي',
+      printNote: 'حسابات وفق IEC 60364-5-52 (نحاس) — تحتاج مراجعة واعتماد المهندس المسؤول قبل التنفيذ.',
+      loadTitle: 'حمل',
+      emptyPanel: 'لوحة بدون أحمال',
+      confirmReset: 'تحذف المشروع الحالي وتبدأ من جديد؟',
+      vdLimitShort: 'الحد',
+      zoomIn: 'تكبير',
+      zoomOut: 'تصغير',
+      fit: 'ملاءمة',
+      sourceKva: 'قدرة المصدر kVA (اختياري)',
+      totalKvaShort: 'إجمالي',
+      code: 'الكود',
+      codeSource: 'المرجع',
+      tableRef: 'الجدول/البند',
+      stVerified: 'جدول أصلي موثق',
+      stPartial: 'تحقق جزئي',
+      stUnavailable: 'الجدول الأصلي غير متاح — راجع الطبعة الوطنية',
+      ieeeLayer: 'طبقة IEEE (رموز 315 + مراجع 141/242/399/446 على الرسم والجدول)',
+      sourceType: 'نوع المصدر',
+      transformer: 'محول',
+      generator: 'مولد',
+      groupCountCond: 'عدد الموصلات الحاملة للتيار'
+    },
+    en: {
+      appTitle: 'SingleLine',
+      appSub: 'Panel design: loads, cables, breakers and SLD',
+      tabQuick: 'Quick',
+      tabData: 'Panels',
+      quickTitle: 'Quick calculator - rating to cable and breaker',
+      powerLabel: 'Rating',
+      voltageLabel: 'Voltage (V)',
+      lengthLabel: 'Cable length (m)',
+      methodLabel: 'Installation method',
+      tempLabel: 'Ambient °C',
+      groupLabel: 'Cables in the same route',
+      resLoad: 'Load',
+      resCurrent: 'Current',
+      resBreaker: 'Breaker',
+      resCable: 'Cable',
+      resVd: 'Voltage drop',
+      coresTxt: 'cores + earth',
+      tabBoq: 'Quantities',
+      boqTitle: 'Bill of quantities (BOQ)',
+      boqItem: 'Item',
+      boqSpec: 'Specification',
+      boqUnit: 'Unit',
+      boqQty: 'Qty',
+      boqPrice: 'Unit price',
+      boqTotal: 'Total',
+      boqGrand: 'Grand total',
+      boqWaste: 'Waste %',
+      boqExportCsv: 'Export Excel (CSV)',
+      boqNote: 'Quantities are generated from the project data (route lengths + waste factor). Indicative for pricing - check against the drawings and add installation and testing items before ordering.',
+      category: 'Category',
+      catLight: 'Lighting',
+      catPower: 'Power',
+      catHvac: 'HVAC',
+      catMotor: 'Motor',
+      catOther: 'Other',
+      tabResults: 'Results',
+      tabSld: 'Diagram',
+      tabGuide: 'Guide',
+      guideTitle: 'Field guide',
+      gValues: 'Typical values',
+      gMistakes: 'Common mistakes',
+      pdf: 'Export PDF',
+      svg: 'Download SVG',
+      reset: 'New project',
+      projectName: 'Project name',
+      settings: 'Design settings',
+      insulation: 'Insulation',
+      method: 'Installation method',
+      temp: 'Ambient °C',
+      groupCount: 'Grouped circuits',
+      groupArr: 'Grouping',
+      groupedBunched: 'Bunched / touching',
+      groupedLayer: 'Single layer on a surface',
+      vdBranch: 'Branch VD limit %',
+      vdTotal: 'Total VD limit %',
+      system: 'System',
+      systemValue: '400 V 3ph 50 Hz + 230 V 1ph',
+      panels: 'Panels & loads',
+      addPanel: '+ Sub-panel',
+      addLoad: '+ Load',
+      del: 'Delete',
+      name: 'Name',
+      unit: 'Unit',
+      rating: 'Rating',
+      phases: 'Phases',
+      pf: 'PF',
+      kd: 'Demand',
+      length: 'Length m',
+      distFromParent: 'Distance from parent panel (m)',
+      panelDiv: 'Panel diversity',
+      source: 'Source',
+      totalConnected: 'Connected load',
+      totalDesign: 'Design load',
+      mainCurrent: 'Main panel current',
+      mainBreaker: 'Main breaker',
+      mainCable: 'Incoming cable',
+      maxVd: 'Max voltage drop',
+      warnCount: 'Warnings',
+      colName: 'Name',
+      colPanel: 'Panel',
+      colType: 'Type',
+      colKW: 'kW',
+      colKVA: 'kVA',
+      colPF: 'PF',
+      colKd: 'Kd',
+      colPh: 'Ph',
+      colIb: 'Ib A',
+      colIn: 'In A',
+      colCable: 'Cable',
+      colLen: 'L m',
+      colIz: 'Iz A',
+      colVd: 'VD %',
+      colCum: 'Cum %',
+      colStatus: 'Status',
+      ok: 'OK',
+      warn: 'Check',
+      typeLoad: 'Load',
+      typePanel: 'Panel',
+      noteAmp: 'Largest available size is not enough - split the load',
+      noteVd: 'Voltage drop too high even at the largest size - shorten the run or raise the limit',
+      noteCum: 'Cumulative voltage drop exceeds the total limit',
+      noteBreaker: 'Current above 800 A - outside the standard ratings used here',
+      howTitle: 'How it calculates, and the assumptions',
+      howBody: '<b>Current:</b> 3-phase I = P / (√3 × 400 × pf), single-phase I = P / (230 × pf).<br>' +
+        '<b>Breaker:</b> smallest standard rating ≥ design current (6…800 A), with Ib ≤ In ≤ Iz.<br>' +
+        '<b>Cable:</b> smallest size where Iz = table capacity × temperature factor × grouping factor ≥ In, and the voltage drop also passes.<br>' +
+        '<b>Voltage drop:</b> 3-phase ΔV = √3 × I × L × (R·cosφ + X·sinφ), single-phase ΔV = 2 × I × L × (R·cosφ + X·sinφ); R from IEC 60228 at 20 °C corrected to operating temperature (70 °C PVC / 90 °C XLPE), X = 0.08 Ω/km.<br>' +
+        '<b>Capacity tables:</b> IEC 60364-5-52, copper, methods B1/B2/C/E, 2 or 3 loaded conductors, 30 °C reference.<br>' +
+        '<b>Assumptions:</b> loads balanced across phases, each load at its own power factor, earth size per IEC 60364-5-54, cable length is the run from the parent panel.',
+      disclaimer: 'Indicative design aid - the responsible engineer must review and approve before construction.',
+      diagramHint: 'Scroll sideways for the full drawing; use + / - to zoom.',
+      printSld: 'Single Line Diagram',
+      printTable: 'Load, cable and breaker schedule',
+      printDate: 'Date',
+      printRev: 'Rev',
+      printTotal: 'Total',
+      printNote: 'Calculated to IEC 60364-5-52 (copper) - the responsible engineer must review and approve before construction.',
+      loadTitle: 'Load',
+      emptyPanel: 'Panel with no loads',
+      confirmReset: 'Delete the current project and start over?',
+      vdLimitShort: 'limit',
+      zoomIn: 'Zoom in',
+      zoomOut: 'Zoom out',
+      fit: 'Fit',
+      sourceKva: 'Source rating kVA (optional)',
+      totalKvaShort: 'Total',
+      code: 'Code',
+      codeSource: 'Source',
+      tableRef: 'Table / clause',
+      stVerified: 'Original table, verified',
+      stPartial: 'Partly verified',
+      stUnavailable: 'Original table not available - check the national edition',
+      ieeeLayer: 'IEEE layer (315 symbols + 141/242/399/446 references on the drawing and schedule)',
+      sourceType: 'Source type',
+      transformer: 'Transformer',
+      generator: 'Generator',
+      groupCountCond: 'Current-carrying conductors'
+    }
+  };
+  if (typeof module !== 'undefined' && module.exports) module.exports = L;
+  root.SLD_I18N = L;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+</script>
+<script>/* SingleLine - distribution panel design app (UI layer) */
+(function () {
+  'use strict';
+
+  var C = window.SLD_CALC;
+  var SLD_CODES = window.SLD_CODES;
+  var LANG = window.SLD_I18N;
+  var STORE = 'sld-state-v1';
+
+  var state = null;
+  var computed = null;
+  var lang = 'ar';
+  var tab = 'quick';
+  var svgW = 800, svgH = 600, zoomMode = 'fit', zoom = 1;
+
+  /* ---------------- helpers ---------------- */
+  function t(k) {
+    var d = LANG[lang] || LANG.ar;
+    return d[k] || LANG.ar[k] || k;
+  }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function num(v, d) {
+    var n = parseFloat(v);
+    if (!isFinite(n)) return '—';
+    return n.toFixed(d == null ? 1 : d);
+  }
+  function uid() {
+    return 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+  }
+
+  function defaultState() {
+    return {
+      lang: 'ar',
+      project: { name: 'مشروع لوحات التوزيع', rev: '0' },
+      quick: { value: 30, unit: 'kW', phases: 3, voltage: 400, pf: 0.85, lengthM: 50, method: 'C', tempC: 40, groupCount: 1 },
+      boq: { waste: 10, prices: {} },
+      settings: { code: 'ecp', ieee: true, sourceType: 'transformer', insulation: 'pvc', method: 'C', tempC: 40, groupCount: 1, groupArr: 'bunched', vdBranch: 2.5, vdTotal: 5 },
+      root: {
+        id: uid(), type: 'panel', name: 'اللوحة الرئيسية LP-1', lengthM: 15, kd: 1,
+        children: [
+          { id: uid(), type: 'load', name: 'مضخة 30 ك.و', mode: 'kW', value: 30, phases: 3, pf: 0.85, kd: 1, lengthM: 50 },
+          {
+            id: uid(), type: 'panel', name: 'لوحة فرعية DP-1', lengthM: 25, kd: 1,
+            children: [
+              { id: uid(), type: 'load', name: 'إنارة', mode: 'kW', value: 6, phases: 1, pf: 0.95, kd: 1, lengthM: 20 },
+              { id: uid(), type: 'load', name: 'مخارج', mode: 'A', value: 32, phases: 1, pf: 0.9, kd: 0.8, lengthM: 18 }
+            ]
+          }
+        ]
+      }
+    };
+  }
+
+  function load() {
+    try {
+      var raw = localStorage.getItem(STORE);
+      if (raw) {
+        var s = JSON.parse(raw);
+        if (s && s.root && s.settings) return s;
+      }
+    } catch (e) { /* ignore */ }
+    return defaultState();
+  }
+  function save() {
+    try { localStorage.setItem(STORE, JSON.stringify(state)); } catch (e) { /* ignore */ }
+  }
+
+  function walk(node, fn, parent) {
+    fn(node, parent || null);
+    (node.children || []).forEach(function (c) { walk(c, fn, node); });
+  }
+  function findNode(id) {
+    var out = null;
+    walk(state.root, function (n) { if (n.id === id) out = n; });
+    return out;
+  }
+  function removeNode(id) {
+    walk(state.root, function (n) {
+      if (n.children) n.children = n.children.filter(function (c) { return c.id !== id; });
+    });
+  }
+
+  /* ---------------- render: shell ---------------- */
+  function renderShell() {
+    document.documentElement.lang = lang;
+    document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+    document.title = t('appTitle') + ' — ' + t('appSub');
+    document.getElementById('appTitle').textContent = t('appTitle');
+    document.getElementById('appSub').textContent = t('appSub');
+    document.getElementById('langBtn').textContent = lang === 'ar' ? 'EN' : 'ع';
+    document.getElementById('pdfBtn').textContent = t('pdf');
+    document.getElementById('resetBtn').textContent = t('reset');
+    document.getElementById('svgBtn').textContent = t('svg');
+    var tabs = document.querySelectorAll('.tabs button');
+    for (var i = 0; i < tabs.length; i++) {
+      var k = tabs[i].getAttribute('data-tab');
+      tabs[i].textContent = t('tab' + k.charAt(0).toUpperCase() + k.slice(1));
+      tabs[i].classList.toggle('on', k === tab);
+    }
+    document.getElementById('view-quick').hidden = tab !== 'quick';
+    document.getElementById('view-data').hidden = tab !== 'data';
+    document.getElementById('view-results').hidden = tab !== 'results';
+    document.getElementById('view-sld').hidden = tab !== 'sld';
+    document.getElementById('view-guide').hidden = tab !== 'guide';
+    document.getElementById('view-boq').hidden = tab !== 'boq';
+  }
+
+  /* ---------------- render: quick calculator (first screen) ---------------- */
+  function quickDefaults() {
+    return { value: 30, unit: 'kW', phases: 3, voltage: 400, pf: 0.85, lengthM: 50, method: 'C', tempC: 40, groupCount: 1 };
+  }
+
+  function quickCalc() {
+    var q = state.quick;
+    var code = curCode();
+    var pf = Math.min(1, Math.max(0.1, parseFloat(q.pf) || 0.85));
+    var v = parseFloat(q.voltage) || (q.phases === 3 ? 400 : 230);
+    var val = parseFloat(q.value) || 0;
+    var kva, kw;
+    if (q.unit === 'kVA') { kva = val; kw = kva * pf; }
+    else if (q.unit === 'HP') { kw = val * 0.7457; kva = kw / pf; }
+    else if (q.unit === 'A') {
+      kva = q.phases === 3 ? Math.sqrt(3) * v * val / 1000 : v * val / 1000;
+      kw = kva * pf;
+    } else { kw = val; kva = kw / pf; }
+    var ib = q.phases === 3 ? kva * 1000 / (Math.sqrt(3) * v) : kva * 1000 / v;
+    var d = C.design({
+      code: code, ib: ib, phases: q.phases, pf: pf,
+      lengthM: parseFloat(q.lengthM) || 0,
+      insulation: state.settings.insulation,
+      method: q.method,
+      tempC: parseFloat(q.tempC) || 30,
+      groupCount: parseFloat(q.groupCount) || 1,
+      groupArr: state.settings.groupArr,
+      vdLimitPct: state.settings.vdBranch,
+      voltage: v
+    });
+    return { code: code, kw: kw, kva: kva, ib: ib, d: d, v: v, pf: pf };
+  }
+
+  function quickResults() {
+    var r = quickCalc();
+    var q = state.quick, d = r.d, code = r.code;
+    var three = q.phases === 3;
+
+    var loadTrace = (q.unit === 'A')
+      ? 'S = ' + (three ? '√3 × ' + r.v + ' × ' : r.v + ' × ') + num(q.value, 1) + ' = ' + num(r.kva, 1) + ' kVA · pf ' + num(r.pf, 2)
+      : num(q.value, 1) + ' ' + q.unit + (q.unit === 'HP' ? ' (× 0.7457)' : '') + ' ÷ pf ' + num(r.pf, 2) + ' = ' + num(r.kva, 1) + ' kVA';
+
+    var curTrace = 'I = ' + num(r.kva * 1000, 0) + ' ÷ (' + (three ? '√3 × ' + r.v : String(r.v)) + ' × ' + num(r.pf, 2) + ') = ' + num(r.ib, 1) + ' A';
+
+    var brTrace = (lang === 'ar' ? 'أصغر سلسلة قياسية ≥ ' : 'smallest standard rating ≥ ') + num(r.ib, 1) + 'A' +
+      (code.id === 'nec' || code.id === 'cec' ? ' · NEC 240.6 / CEC 14-200' : ' · ' + code.name);
+
+    /* the size just below the chosen one, to show why it was rejected */
+    var idx = code.sizes.indexOf(d.size);
+    var prev = idx > 0 ? code.sizes[idx - 1] : null;
+    var cabTrace;
+    if (prev != null) {
+      var itPrev = C.ampacity(code, prev, state.settings.insulation, q.method, three ? 3 : 2);
+      cabTrace = C.sizeLabel(code, prev) + ': ' + num(itPrev, 1) + ' × ' + num(d.k, 2) + ' = ' + num(itPrev * d.k, 1) +
+        'A < ' + num(d.breaker, 0) + 'A ✗ → ' + C.sizeLabel(code, d.size) + ': ' + num(d.itable, 1) + ' × ' + num(d.k, 2) +
+        ' = ' + num(d.iz, 1) + 'A ✓';
+    } else {
+      cabTrace = C.sizeLabel(code, d.size) + ': ' + num(d.itable, 1) + ' × ' + num(d.k, 2) + ' = ' + num(d.iz, 1) + 'A ✓';
+    }
+    cabTrace += ' · ' + (code.tableRef || '') + ' · kT ' + num(d.kT, 2) + ' · kG ' + num(d.kG, 2);
+
+    var R = C.resistance(code, d.size, state.settings.insulation);
+    var sinp = Math.sqrt(Math.max(0, 1 - r.pf * r.pf));
+    var vdTrace = 'ΔV = ' + (three ? '√3' : '2') + ' × ' + num(r.ib, 1) + ' × ' + num((parseFloat(q.lengthM) || 0) / 1000, 3) +
+      ' × (' + num(R, 4) + '·' + num(r.pf, 2) + ' + 0.08·' + num(sinp, 3) + ') = ' + num(d.vd, 2) + ' V = ' +
+      num(d.vdPct, 2) + '% (الحد ' + num(state.settings.vdBranch, 1) + '%)';
+
+    var vdOk = d.vdPct <= state.settings.vdBranch + 1e-9;
+    var cores = three ? (d.ground === d.size ? '5' : '4+أرضي') : '3';
+    var card = function (k, v, unit, tr, cls) {
+      return '<div class="qcard' + (cls ? ' ' + cls : '') + '">' +
+        '<div class="qk">' + esc(k) + '</div>' +
+        '<div class="qv">' + v + (unit ? ' <small>' + esc(unit) + '</small>' : '') + '</div>' +
+        '<div class="qt">' + tr + '</div></div>';
+    };
+
+    return '<div class="qres">' +
+      card(t('resLoad'), num(r.kw, 1), 'kW · ' + num(r.kva, 1) + ' kVA', esc(loadTrace)) +
+      card(t('resCurrent'), num(r.ib, 1), 'A', esc(curTrace)) +
+      card(t('resBreaker'), num(d.breaker, 0), 'A', esc(brTrace)) +
+      card(t('resCable'), esc(d.cableShort), '', esc(cabTrace) + '<br>' + esc(d.cable) + ' · ' + esc(cores) + ' ' + esc(t('coresTxt'))) +
+      card(t('resVd'), num(d.vdPct, 2), '%', esc(vdTrace), vdOk ? 'good' : 'bad') +
+      '</div>';
+  }
+
+  function renderQuick() {
+    var q = state.quick;
+    var code = curCode();
+    var codeOpts = SLD_CODES.CODES.map(function (c) {
+      var nm = lang === 'ar' ? (c.nameAr || c.name) : c.name;
+      return '<option value="' + c.id + '"' + (c.id === state.settings.code ? ' selected' : '') + '>' + esc(nm) + '</option>';
+    }).join('');
+    var methods = code.methods.map(function (m) {
+      return '<option value="' + m.id + '"' + (m.id === q.method ? ' selected' : '') + '>' +
+        esc(lang === 'ar' ? (m.labelAr || m.label) : (m.label || m.labelAr)) + '</option>';
+    }).join('');
+    var ins = code.conductors.map(function (c) {
+      return '<option value="' + c.id + '"' + (c.id === state.settings.insulation ? ' selected' : '') + '>' +
+        esc(lang === 'ar' ? (c.labelAr || c.label) : (c.label || c.labelAr)) + '</option>';
+    }).join('');
+
+    var html = '' +
+      '<div class="card qcardwrap">' +
+      '<div class="card-head"><h2>' + esc(t('quickTitle')) + '</h2><div class="spacer"></div>' +
+      '<span class="tag">' + esc(code.name) + '</span></div>' +
+      '<div class="card-body"><div class="qgrid">' +
+      '<label class="f"><span>' + esc(t('powerLabel')) + '</span>' +
+      '<div class="inrow"><input id="q-value" type="number" inputmode="decimal" min="0" step="0.1" value="' + (q.value || 0) + '">' +
+      '<select id="q-unit">' +
+      ['kW', 'kVA', 'HP', 'A'].map(function (u) { return '<option value="' + u + '"' + (q.unit === u ? ' selected' : '') + '>' + u + '</option>'; }).join('') +
+      '</select></div></label>' +
+      '<label class="f"><span>' + esc(t('phases')) + '</span><select id="q-ph">' +
+      '<option value="3"' + (q.phases === 3 ? ' selected' : '') + '>3</option>' +
+      '<option value="1"' + (q.phases === 1 ? ' selected' : '') + '>1</option></select></label>' +
+      '<label class="f"><span>' + esc(t('voltageLabel')) + '</span><input id="q-v" type="number" inputmode="decimal" min="100" step="1" value="' + (q.voltage || 400) + '"></label>' +
+      '<label class="f"><span>' + esc(t('pf')) + '</span><input id="q-pf" type="number" inputmode="decimal" min="0.1" max="1" step="0.01" value="' + (q.pf || 0.85) + '"></label>' +
+      '<label class="f"><span>' + esc(t('lengthLabel')) + '</span><input id="q-len" type="number" inputmode="decimal" min="0" step="1" value="' + (q.lengthM || 0) + '"></label>' +
+      '<label class="f"><span>' + esc(t('methodLabel')) + '</span><select id="q-method">' + methods + '</select></label>' +
+      '<label class="f"><span>' + esc(t('tempLabel')) + '</span><input id="q-temp" type="number" inputmode="decimal" min="10" max="80" step="1" value="' + (q.tempC || 40) + '"></label>' +
+      '<label class="f"><span>' + esc(t('groupLabel')) + '</span><input id="q-grp" type="number" inputmode="decimal" min="1" max="40" step="1" value="' + (q.groupCount || 1) + '"></label>' +
+      '<label class="f"><span>' + esc(t('insulation')) + '</span><select id="q-ins">' + ins + '</select></label>' +
+      '<label class="f"><span>' + esc(t('code')) + '</span><select id="q-code">' + codeOpts + '</select></label>' +
+      '</div></div></div>' +
+      '<div id="qres">' + quickResults() + '</div>' +
+      '<p class="disclaimer">' + esc(code.note) + '</p>';
+
+    document.getElementById('quickHost').innerHTML = html;
+
+    function bind(id, key, isNum) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', function () {
+        state.quick[key] = isNum ? (parseFloat(this.value) || 0) : this.value;
+        if (key === 'phases') {
+          var p = parseInt(this.value, 10);
+          state.quick.phases = p;
+          state.quick.voltage = p === 3 ? 400 : 230;
+          document.getElementById('q-v').value = state.quick.voltage;
+        }
+        document.getElementById('qres').innerHTML = quickResults();
+        save();
+      });
+    }
+    bind('q-value', 'value', true);
+    bind('q-unit', 'unit', false);
+    bind('q-ph', 'phases', true);
+    bind('q-v', 'voltage', true);
+    bind('q-pf', 'pf', true);
+    bind('q-len', 'lengthM', true);
+    bind('q-method', 'method', false);
+    bind('q-temp', 'tempC', true);
+    bind('q-grp', 'groupCount', true);
+
+    document.getElementById('q-ins').addEventListener('change', function () {
+      state.settings.insulation = this.value;
+      document.getElementById('qres').innerHTML = quickResults();
+      save();
+    });
+    document.getElementById('q-code').addEventListener('change', function () {
+      state.settings.code = this.value;
+      var c = curCode();
+      state.settings.vdBranch = c.vd.branch;
+      state.settings.vdTotal = c.vd.total;
+      normalizeSettings();
+      if (!c.methods.some(function (m) { return m.id === state.quick.method; })) state.quick.method = c.methods[0].id;
+      renderQuick();
+      refresh();
+    });
+  }
+
+  /* ---------------- render: settings ---------------- */
+  function curCode() { return C.byId(state.settings.code); }
+
+  function normalizeSettings() {
+    var code = curCode();
+    var s = state.settings;
+    if (!code.conductors.some(function (c) { return c.id === s.insulation; })) s.insulation = code.conductors[code.conductors.length - 1].id;
+    if (!code.methods.some(function (m) { return m.id === s.method; })) s.method = code.methods[0].id;
+    if (!code.groupArrangements.some(function (a) { return a.id === s.groupArr; })) s.groupArr = code.groupArrangements[0].id;
+  }
+
+  function optList(list, cur) {
+    return list.map(function (o) {
+      var lbl = lang === 'ar' ? (o.labelAr || o.label) : (o.label || o.labelAr);
+      return '<option value="' + o.id + '"' + (o.id === cur ? ' selected' : '') + '>' + esc(lbl) + '</option>';
+    }).join('');
+  }
+
+  function renderSettings() {
+    var s = state.settings;
+    var code = curCode();
+    var codeOpts = SLD_CODES.CODES.map(function (c) {
+      var nm = lang === 'ar' ? (c.nameAr || c.name) : c.name;
+      return '<option value="' + c.id + '"' + (c.id === s.code ? ' selected' : '') + '>' + esc(nm) + '</option>';
+    }).join('');
+    var groupLabel = code.groupMode === 'conductors' ? t('groupCountCond') : t('groupCount');
+    var html = '' +
+      '<div class="card">' +
+      '<div class="card-head"><h2>' + esc(t('settings')) + '</h2><div class="spacer"></div>' +
+      '<span class="tag">' + esc(t('systemValue')) + '</span></div>' +
+      '<div class="card-body"><div class="grid">' +
+      '<label class="f"><span>' + esc(t('projectName')) + '</span>' +
+      '<input id="projName" value="' + esc(state.project.name) + '"></label>' +
+      '<label class="f"><span>' + esc(t('code')) + '</span><select id="set-code">' + codeOpts + '</select></label>' +
+      '<label class="f"><span>' + esc(t('insulation')) + '</span><select id="set-ins">' + optList(code.conductors, s.insulation) + '</select></label>' +
+      '<label class="f"><span>' + esc(t('method')) + '</span><select id="set-method">' + optList(code.methods, s.method) + '</select></label>' +
+      '<label class="f"><span>' + esc(t('temp')) + '</span><input id="set-temp" type="number" step="1" min="10" max="80" value="' + s.tempC + '"></label>' +
+      '<label class="f"><span>' + esc(groupLabel) + '</span><input id="set-gc" type="number" step="1" min="1" max="40" value="' + s.groupCount + '"></label>' +
+      '<label class="f"><span>' + esc(t('groupArr')) + '</span><select id="set-ga">' + optList(code.groupArrangements, s.groupArr) + '</select></label>' +
+      '<label class="f"><span>' + esc(t('vdBranch')) + '</span><input id="set-vdb" type="number" step="0.5" min="0.5" max="10" value="' + s.vdBranch + '"></label>' +
+      '<label class="f"><span>' + esc(t('vdTotal')) + '</span><input id="set-vdt" type="number" step="0.5" min="0.5" max="15" value="' + s.vdTotal + '"></label>' +
+      '<label class="f"><span>' + esc(t('sourceType')) + '</span><select id="set-src">' +
+      '<option value="transformer"' + (s.sourceType === 'generator' ? '' : ' selected') + '>' + esc(t('transformer')) + '</option>' +
+      '<option value="generator"' + (s.sourceType === 'generator' ? ' selected' : '') + '>' + esc(t('generator')) + '</option>' +
+      '</select></label>' +
+      '</div>' +
+      '<label class="chk"><input type="checkbox" id="set-ieee"' + (s.ieee ? ' checked' : '') + '><span>' + esc(t('ieeeLayer')) + '</span></label>' +
+      '<div class="srcline ' + (code.status === 'verified' ? 'isok' : 'iswarn') + '">' +
+      '<div class="srcrow"><span class="pill ' + (code.status === 'verified' ? 'ok' : 'bad') + '">' +
+      esc(t(code.status === 'verified' ? 'stVerified' : (code.status === 'partial' ? 'stPartial' : 'stUnavailable'))) + '</span>' +
+      '<b>' + esc(code.name) + '</b> · ' + esc(code.edition) + '</div>' +
+      '<div class="sub" style="margin-top:4px">' + esc(t('tableRef')) + ': ' + esc(code.tableRef) + '</div>' +
+      (code.sourceUrl ? '<div class="sub" style="margin-top:2px">' + esc(t('codeSource')) + ': <a href="' + esc(code.sourceUrl) + '" target="_blank" rel="noopener">' + esc(code.sourceUrl) + '</a></div>' : '') +
+      '<div class="sub" style="margin-top:5px;line-height:1.7">' + esc(code.note) + '</div></div>' +
+      '</div></div>';
+    document.getElementById('settingsHost').innerHTML = html;
+
+    document.getElementById('projName').addEventListener('input', function () {
+      state.project.name = this.value;
+      renderPrint();
+      save();
+    });
+    document.getElementById('set-code').addEventListener('change', function () {
+      state.settings.code = this.value;
+      var c = curCode();
+      state.settings.vdBranch = c.vd.branch;
+      state.settings.vdTotal = c.vd.total;
+      normalizeSettings();
+      renderSettings();
+      refresh();
+    });
+    document.getElementById('set-ins').addEventListener('change', function () { state.settings.insulation = this.value; refresh(); });
+    document.getElementById('set-method').addEventListener('change', function () { state.settings.method = this.value; refresh(); });
+    document.getElementById('set-ga').addEventListener('change', function () { state.settings.groupArr = this.value; refresh(); });
+    document.getElementById('set-src').addEventListener('change', function () { state.settings.sourceType = this.value; refresh(); });
+    document.getElementById('set-ieee').addEventListener('change', function () { state.settings.ieee = this.checked; refresh(); });
+    var numeric = [['set-temp', 'tempC', 10, 80], ['set-gc', 'groupCount', 1, 40], ['set-vdb', 'vdBranch', 0.1, 20], ['set-vdt', 'vdTotal', 0.1, 20]];
+    numeric.forEach(function (row) {
+      document.getElementById(row[0]).addEventListener('input', function () {
+        var v = parseFloat(this.value);
+        if (!isFinite(v)) return;
+        state.settings[row[1]] = Math.min(row[3], Math.max(row[2], v));
+        refresh();
+      });
+    });
+  }
+
+  /* ---------------- render: tree editor ---------------- */
+  function renderTree() {
+    document.getElementById('treeHost').innerHTML = panelHtml(state.root, 0);
+  }
+
+  function panelHtml(node, depth) {
+    var r = computed.byId[node.id];
+    var isRoot = node === state.root;
+    var tags = '';
+    if (r) {
+      tags += '<span class="tag">Ib ' + num(r.ib, 1) + 'A</span>';
+      tags += '<span class="tag">In ' + num(r.breaker, 0) + 'A</span>';
+      tags += '<span class="tag">' + esc(r.cableShort) + '</span>';
+      tags += '<span class="tag ' + (r.status === 'ok' ? 'ok' : 'bad') + '">' + esc(t(r.status === 'ok' ? 'ok' : 'warn')) + '</span>';
+    }
+    var h = '' +
+      '<div class="pblock">' +
+      '<div class="phead">' +
+      '<input class="pname" data-id="' + node.id + '" data-field="name" value="' + esc(node.name) + '">' +
+      '<div class="ptags">' + tags + '</div>' +
+      '<div class="pbtns">' +
+      '<button class="btn" data-act="add-load" data-id="' + node.id + '">' + esc(t('addLoad')) + '</button>' +
+      '<button class="btn" data-act="add-panel" data-id="' + node.id + '">' + esc(t('addPanel')) + '</button>' +
+      (isRoot ? '' : '<button class="btn danger icon" data-act="del" data-id="' + node.id + '">✕</button>') +
+      '</div></div>' +
+      '<div class="pmeta">' +
+      '<label class="f"><span>' + esc(isRoot ? t('distFromParent') + ' (' + t('source') + ')' : t('distFromParent')) + '</span>' +
+      '<input type="number" inputmode="decimal" step="1" min="0" data-id="' + node.id + '" data-field="lengthM" value="' + (node.lengthM || 0) + '"></label>' +
+      '<label class="f"><span>' + esc(t('panelDiv')) + '</span>' +
+      '<input type="number" inputmode="decimal" step="0.05" min="0.1" max="1" data-id="' + node.id + '" data-field="kd" value="' + (node.kd == null ? 1 : node.kd) + '"></label>' +
+      '</div>' +
+      '<div class="children">';
+
+    (node.children || []).forEach(function (c) {
+      if (c.type === 'panel') h += panelHtml(c, depth + 1);
+      else h += loadHtml(c);
+    });
+    if (!node.children || !node.children.length) {
+      h += '<div class="sub" style="padding:6px 2px">' + esc(t('emptyPanel')) + '</div>';
+    }
+    h += '</div></div>';
+    return h;
+  }
+
+  function loadHtml(node) {
+    var r = computed.byId[node.id];
+    var badge = r ? '<span class="tag ' + (r.status === 'ok' ? 'ok' : 'bad') + '">' + num(r.ib, 1) + 'A · ' + esc(r.cableShort) + ' · ' + num(r.cumPct, 2) + '%</span>' : '';
+    return '' +
+      '<div class="lrow">' +
+      '<label class="f wide"><span>' + esc(t('name')) + ' ' + badge + '</span>' +
+      '<input data-id="' + node.id + '" data-field="name" value="' + esc(node.name) + '"></label>' +
+      '<label class="f"><span>' + esc(t('category')) + '</span><select data-id="' + node.id + '" data-field="cat">' +
+      '<option value="light"' + (node.cat === 'light' ? ' selected' : '') + '>' + esc(t('catLight')) + '</option>' +
+      '<option value="power"' + (node.cat === 'power' || !node.cat ? ' selected' : '') + '>' + esc(t('catPower')) + '</option>' +
+      '<option value="hvac"' + (node.cat === 'hvac' ? ' selected' : '') + '>' + esc(t('catHvac')) + '</option>' +
+      '<option value="motor"' + (node.cat === 'motor' ? ' selected' : '') + '>' + esc(t('catMotor')) + '</option>' +
+      '<option value="other"' + (node.cat === 'other' ? ' selected' : '') + '>' + esc(t('catOther')) + '</option>' +
+      '</select></label>' +
+      '<label class="f"><span>' + esc(t('unit')) + '</span><select data-id="' + node.id + '" data-field="mode">' +
+      '<option value="kW"' + (node.mode !== 'A' ? ' selected' : '') + '>kW</option>' +
+      '<option value="A"' + (node.mode === 'A' ? ' selected' : '') + '>A</option>' +
+      '</select></label>' +
+      '<label class="f"><span>' + esc(t('rating')) + '</span>' +
+      '<input type="number" inputmode="decimal" step="0.1" min="0" data-id="' + node.id + '" data-field="value" value="' + (node.value || 0) + '"></label>' +
+      '<label class="f"><span>' + esc(t('phases')) + '</span><select data-id="' + node.id + '" data-field="phases">' +
+      '<option value="3"' + (node.phases === 3 ? ' selected' : '') + '>3</option>' +
+      '<option value="1"' + (node.phases !== 3 ? ' selected' : '') + '>1</option>' +
+      '</select></label>' +
+      '<label class="f"><span>' + esc(t('pf')) + '</span>' +
+      '<input type="number" inputmode="decimal" step="0.01" min="0.1" max="1" data-id="' + node.id + '" data-field="pf" value="' + (node.pf || 0.85) + '"></label>' +
+      '<label class="f"><span>' + esc(t('kd')) + '</span>' +
+      '<input type="number" inputmode="decimal" step="0.05" min="0.1" max="1" data-id="' + node.id + '" data-field="kd" value="' + (node.kd == null ? 1 : node.kd) + '"></label>' +
+      '<label class="f"><span>' + esc(t('length')) + '</span>' +
+      '<input type="number" inputmode="decimal" step="1" min="0" data-id="' + node.id + '" data-field="lengthM" value="' + (node.lengthM || 0) + '"></label>' +
+      '<button class="btn danger icon del" data-act="del" data-id="' + node.id + '">✕</button>' +
+      '</div>';
+  }
+
+  /* ---------------- render: KPIs ---------------- */
+  function renderKpis() {
+    var tot = computed.total;
+    var maxVd = 0;
+    computed.rows.forEach(function (r) { maxVd = Math.max(maxVd, r.cumPct); });
+    var warn = computed.warnings;
+    var html = '' +
+      '<div class="kpi"><div class="k">' + esc(t('totalDesign')) + '</div><div class="v">' + num(tot.dkva, 1) +
+      ' <small>kVA</small></div></div>' +
+      '<div class="kpi"><div class="k">' + esc(t('mainCurrent')) + '</div><div class="v">' + num(tot.ib, 1) +
+      ' <small>A</small></div></div>' +
+      '<div class="kpi"><div class="k">' + esc(t('mainBreaker')) + '</div><div class="v">' + num(tot.breaker, 0) +
+      ' <small>A</small></div><div class="k">' + esc(tot.cableShort) + '</div></div>' +
+      '<div class="kpi"><div class="k">' + esc(t('maxVd')) + '</div><div class="v">' + num(maxVd, 2) +
+      ' <small>% / ' + num(state.settings.vdTotal, 1) + '%</small></div></div>' +
+      '<div class="kpi' + (warn ? ' warn' : '') + '"><div class="k">' + esc(t('warnCount')) + '</div><div class="v">' + warn + '</div></div>';
+    document.getElementById('kpis').innerHTML = html;
+  }
+
+  /* ---------------- render: results table ---------------- */
+  function noteText(r) {
+    if (r.note === 'amp') return t('noteAmp');
+    if (r.note === 'vd') return t('noteVd');
+    if (r.note === 'cum') return t('noteCum');
+    if (r.note === 'breaker-range') return t('noteBreaker');
+    return '';
+  }
+
+  function renderResults() {
+    var head = ['colName', 'colType', 'colKW', 'colKVA', 'colPF', 'colKd', 'colPh', 'colIb', 'colIn', 'colCable', 'colLen', 'colIz', 'colVd', 'colCum', 'colStatus'];
+    var h = '<div class="tablewrap"><table class="res"><thead><tr>';
+    head.forEach(function (k) { h += '<th>' + esc(t(k)) + '</th>'; });
+    h += '</tr></thead><tbody>';
+    computed.rows.forEach(function (r) {
+      var isPanel = r.type === 'panel';
+      h += '<tr class="' + (isPanel ? 'panelrow' : '') + '">' +
+        '<td class="name" style="padding-inline-start:' + (8 + r.depth * 12) + 'px">' +
+        (isPanel ? '▣ ' : '• ') + esc(r.name) + '</td>' +
+        '<td>' + esc(t(isPanel ? 'typePanel' : 'typeLoad')) + '</td>' +
+        '<td class="num">' + num(r.kw, 1) + '</td>' +
+        '<td class="num">' + num(r.kva, 1) + '</td>' +
+        '<td class="num">' + num(r.pf, 2) + '</td>' +
+        '<td class="num">' + num(r.kd, 2) + '</td>' +
+        '<td class="num">' + r.phases + '</td>' +
+        '<td class="num"><b>' + num(r.ib, 1) + '</b></td>' +
+        '<td class="num"><b>' + num(r.breaker, 0) + '</b></td>' +
+        '<td>' + esc(r.cableShort) + '</td>' +
+        '<td class="num">' + num(r.lengthM, 0) + '</td>' +
+        '<td class="num">' + num(r.iz, 1) + '</td>' +
+        '<td class="num">' + num(r.vdPct, 2) + '</td>' +
+        '<td class="num">' + num(r.cumPct, 2) + '</td>' +
+        '<td><span class="pill ' + (r.status === 'ok' ? 'ok' : 'bad') + '">' + esc(t(r.status === 'ok' ? 'ok' : 'warn')) + '</span>' +
+        (noteText(r) ? '<div class="sub" style="max-width:220px;white-space:normal">' + esc(noteText(r)) + '</div>' : '') +
+        '</td></tr>';
+    });
+    h += '</tbody></table></div>';
+    document.getElementById('resultsHost').innerHTML = h;
+  }
+
+  /* ---------------- render: SLD ---------------- */
+  function buildSvg() {
+    var ROW_H = 68, COL_W = 235, LEFT = 215, TOP = 84, BOT = 132;
+    var cursor = 0, maxDepth = 0, items = [];
+
+    function layout(node, depth) {
+      maxDepth = Math.max(maxDepth, depth);
+      var it = { node: node, res: computed.byId[node.id], depth: depth, x: LEFT + depth * COL_W, children: [] };
+      if (node.type === 'panel' && node.children && node.children.length) {
+        cursor += 58;
+        it.children = node.children.map(function (c) { return layout(c, depth + 1); });
+        it.y = (it.children[0].y + it.children[it.children.length - 1].y) / 2;
+      } else {
+        it.y = cursor + ROW_H / 2;
+        cursor += ROW_H;
+      }
+      items.push(it);
+      return it;
+    }
+    var root = layout(state.root, 0);
+    if (!cursor) cursor = ROW_H;
+    var W = LEFT + maxDepth * COL_W + 275;
+    var H = TOP + cursor + BOT;
+
+    var o = [];
+    function line(x1, y1, x2, y2, cls, extra) {
+      o.push('<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '" class="' + cls + '"' + (extra || '') + '/>');
+    }
+    function txt(x, y, str, cls, anchor) {
+      o.push('<text x="' + x + '" y="' + y + '" class="' + cls + '" text-anchor="' + (anchor || 'middle') + '">' + esc(str) + '</text>');
+    }
+    function breaker(cx, cy, warn) {
+      var cls = warn ? 'brk warnb' : 'brk';
+      if (state.settings.ieee) {
+        /* IEEE 315 circuit-breaker symbol: a square crossed by a diagonal */
+        o.push('<rect x="' + (cx - 8) + '" y="' + (cy - 8) + '" width="16" height="16" class="' + cls + '"/>');
+        o.push('<line x1="' + (cx - 8) + '" y1="' + (cy + 8) + '" x2="' + (cx + 8) + '" y2="' + (cy - 8) + '" class="' + (warn ? 'brkx warnl' : 'brkx') + '"/>');
+      } else {
+        o.push('<rect x="' + (cx - 9) + '" y="' + (cy - 7) + '" width="18" height="14" rx="2" class="' + (cls) + '"/>');
+      }
+    }
+
+    /* incoming cable + breaker + labels for any item */
+    function cable(px, cx, cy, res, labelLen) {
+      var warn = res && res.status !== 'ok';
+      var bxp = px + 40;
+      line(px, cy, cx, cy, 'ln');
+      breaker(bxp, cy, warn);
+      txt(bxp, cy - 12, num(res.breaker, 0) + 'A', 'lbl');
+      if (labelLen !== 0) {
+        var mid = (bxp + cx) / 2;
+        var lbl = (res.cableShort || '') + ' · ' + num(res.lengthM, 0) + ' m · ' + num(res.cumPct, 2) + '%';
+        txt(mid, cy + 17, lbl, warn ? 'lblw' : 'lbl2');
+      }
+    }
+
+    /* source symbol (IEEE 315 shapes when the IEEE layer is on) */
+    var srcY = root.y;
+    var gen = state.settings.sourceType === 'generator';
+    if (state.settings.ieee && gen) {
+      o.push('<circle cx="86" cy="' + srcY + '" r="17" class="src"/>');
+      txt(86, srcY + 5, 'G', 'srct');
+      txt(86, srcY + 40, t('generator'), 'lbl2');
+    } else if (state.settings.ieee) {
+      o.push('<circle cx="72" cy="' + srcY + '" r="14" class="src"/>');
+      o.push('<circle cx="88" cy="' + srcY + '" r="14" class="src"/>');
+      txt(80, srcY + 40, t('transformer'), 'lbl2');
+    } else {
+      o.push('<circle cx="86" cy="' + srcY + '" r="17" class="src"/>');
+      txt(86, srcY + 4, 'TR', 'srct');
+    }
+    txt(86, srcY - 28, t('source'), 'lbl');
+    txt(86, srcY + (state.settings.ieee ? 56 : 38), '400V · 3ph · 50Hz', 'lbl2');
+
+    /* cables first */
+    items.forEach(function (it) {
+      if (!it.res) return;
+      if (it === root) {
+        cable(103, it.x, it.y, it.res);
+      } else {
+        var parent = items.filter(function (p) { return p.children.indexOf(it) >= 0; })[0];
+        if (parent) cable(parent.x, it.x, it.y, it.res);
+      }
+    });
+
+    /* panels and loads */
+    items.forEach(function (it) {
+      var node = it.node, res = it.res;
+      if (node.type === 'panel' && it.children.length) {
+        var top = it.children[0].y - 18, bot = it.children[it.children.length - 1].y + 18;
+        line(it.x, top, it.x, bot, 'bus');
+        if (state.settings.ieee) {
+          /* earth bar, IEEE 315 earth symbol */
+          var gy = bot + 14;
+          line(it.x, bot, it.x, gy, 'ln');
+          o.push('<line x1="' + (it.x - 12) + '" y1="' + gy + '" x2="' + (it.x + 12) + '" y2="' + gy + '" class="gnd"/>');
+          o.push('<line x1="' + (it.x - 8) + '" y1="' + (gy + 5) + '" x2="' + (it.x + 8) + '" y2="' + (gy + 5) + '" class="gnd"/>');
+          o.push('<line x1="' + (it.x - 4) + '" y1="' + (gy + 10) + '" x2="' + (it.x + 4) + '" y2="' + (gy + 10) + '" class="gnd"/>');
+        }
+        line(it.x, top - 34, it.x, top, 'ln');
+        o.push('<rect x="' + (it.x - 88) + '" y="' + (top - 36) + '" width="176" height="34" rx="6" class="pbox"/>');
+        txt(it.x, top - 23, node.name, 'nm');
+        txt(it.x, top - 10, 'Ib ' + num(res.ib, 1) + 'A · In ' + num(res.breaker, 0) + 'A', 'lbl2');
+        it.children.forEach(function (c) {
+          if (c.node.type === 'panel') return;
+          line(it.x, c.y, c.x, c.y, 'ln');
+        });
+      } else if (node.type === 'panel') {
+        /* panel with no loads */
+        o.push('<rect x="' + it.x + '" y="' + (it.y - 24) + '" width="190" height="48" rx="6" class="lbox"/>');
+        txt(it.x + 95, it.y - 4, node.name, 'nm');
+        txt(it.x + 95, it.y + 14, '— ' + num(res.ib, 1) + 'A', 'lbl2');
+      } else {
+        var bw = 196;
+        o.push('<rect x="' + it.x + '" y="' + (it.y - 25) + '" width="' + bw + '" height="50" rx="6" class="' + (res.status === 'ok' ? 'lbox' : 'lbox lbad') + '"/>');
+        txt(it.x + bw / 2, it.y - 6, node.name, 'nm');
+        txt(it.x + bw / 2, it.y + 11, (node.mode === 'A' ? num(node.value, 0) + ' A' : num(node.value, 1) + ' kW') +
+          ' · ' + num(res.ib, 1) + 'A · ' + res.cableShort, 'lbl2');
+      }
+    });
+
+    /* title block */
+    var ty = H - BOT + 22;
+    o.push('<rect x="40" y="' + ty + '" width="' + (W - 80) + '" height="74" fill="#ffffff" stroke="#0f3d63" stroke-width="1.2"/>');
+    var c1 = 40 + (W - 80) * 0.40, c2 = 40 + (W - 80) * 0.60, c3 = 40 + (W - 80) * 0.80;
+    line(c1, ty, c1, ty + 74, 'tb');
+    line(c2, ty, c2, ty + 74, 'tb');
+    line(c3, ty, c3, ty + 74, 'tb');
+    txt((40 + c1) / 2, ty + 22, state.project.name || '—', 'tb1');
+    txt((40 + c1) / 2, ty + 40, t('appTitle') + ' — ' + t('printSld'), 'tb2');
+    txt((40 + c1) / 2, ty + 54, t('code') + ': ' + (computed.code.name || '') + ' · ' + (computed.code.edition || '') +
+      (state.settings.ieee ? ' · IEEE 315' : ''), 'tb1');
+    txt((40 + c1) / 2, ty + 68, t('disclaimer'), 'tb3');
+    txt((c1 + c2) / 2, ty + 24, t('totalDesign'), 'tb2');
+    txt((c1 + c2) / 2, ty + 42, num(computed.total.dkva, 1) + ' kVA · ' + num(computed.total.ib, 1) + 'A', 'tb1');
+    txt((c1 + c2) / 2, ty + 62, num(computed.total.breaker, 0) + 'A · ' + computed.total.cableShort, 'tb2');
+    txt((c2 + c3) / 2, ty + 24, t('mainCable'), 'tb2');
+    txt((c2 + c3) / 2, ty + 44, computed.total.cable, 'tb1');
+    txt((c2 + c3) / 2, ty + 62, state.settings.insulation.toUpperCase() + ' · ' + t('method') + ' ' + state.settings.method, 'tb2');
+    txt((c3 + W - 40) / 2, ty + 24, t('printDate'), 'tb2');
+    txt((c3 + W - 40) / 2, ty + 44, new Date().toLocaleDateString(lang === 'ar' ? 'ar-EG' : 'en-GB'), 'tb1');
+    txt((c3 + W - 40) / 2, ty + 62, t('printRev') + ' ' + (state.project.rev || '0'), 'tb2');
+
+    var style = '<style>' +
+      '.ln{stroke:#0f172a;stroke-width:1.7;fill:none}' +
+      '.bus{stroke:#0f172a;stroke-width:3.4;fill:none}' +
+      '.tb{stroke:#0f3d63;stroke-width:.8}' +
+      '.brk{fill:#fff;stroke:#c2410c;stroke-width:1.8}' +
+      '.brkx{stroke:#c2410c;stroke-width:1.4}' +
+      '.warnl{stroke:#b91c1c}' +
+      '.gnd{stroke:#0f172a;stroke-width:1.6}' +
+      '.warnb{stroke:#b91c1c}' +
+      '.pbox{fill:#eef2ff;stroke:#3730a3;stroke-width:1.4}' +
+      '.lbox{fill:#ffffff;stroke:#64748b;stroke-width:1.2}' +
+      '.lbad{stroke:#b91c1c}' +
+      '.src{fill:#f1f5f9;stroke:#0f3d63;stroke-width:1.8}' +
+      '.srct{font:bold 11px "Segoe UI",Tahoma,Arial;fill:#0f3d63;text-anchor:middle}' +
+      '.nm{font:bold 11.5px "Segoe UI",Tahoma,Arial;fill:#0f172a}' +
+      '.lbl{font:bold 10px "Segoe UI",Tahoma,Arial;fill:#334155}' +
+      '.lbl2{font:9px "Segoe UI",Tahoma,Arial;fill:#64748b}' +
+      '.lblw{font:9px "Segoe UI",Tahoma,Arial;fill:#b91c1c}' +
+      '.tb1{font:bold 10.5px "Segoe UI",Tahoma,Arial;fill:#0f172a}' +
+      '.tb2{font:8.5px "Segoe UI",Tahoma,Arial;fill:#475569}' +
+      '.tb3{font:7.5px "Segoe UI",Tahoma,Arial;fill:#64748b}' +
+      '</style>';
+
+    var svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '">' +
+      style + '<rect width="' + W + '" height="' + H + '" fill="#ffffff"/>' + o.join('') + '</svg>';
+    return { svg: svg, w: W, h: H };
+  }
+
+  function renderSld() {
+    var out = buildSvg();
+    svgW = out.w; svgH = out.h;
+    document.getElementById('sldHost').innerHTML = out.svg;
+    document.getElementById('sldHint').textContent = t('diagramHint');
+    applyZoom();
+  }
+
+  function applyZoom() {
+    var svg = document.querySelector('#sldHost svg');
+    if (!svg) return;
+    var host = document.getElementById('sldHost');
+    var fit = host.clientWidth > 20 ? Math.min(1, (host.clientWidth - 12) / svgW) : 1;
+    var z = zoomMode === 'fit' ? fit : zoom;
+    svg.setAttribute('width', Math.round(svgW * z));
+    svg.setAttribute('height', Math.round(svgH * z));
+  }
+
+  /* ---------------- render: print area ---------------- */
+  function renderPrint() {
+    var svg = buildSvg().svg;
+    var rows = computed.rows;
+    var h = '' +
+      '<div class="p-head"><div><h1>' + esc(state.project.name || '—') + '</h1>' +
+      '<div style="font-size:10px">' + esc(t('appTitle')) + ' — ' + esc(t('appSub')) + '</div>' +
+      '<div style="font-size:9px;margin-top:2px"><b>' + esc(t('code')) + ':</b> ' + esc(computed.code.name) + ' · ' + esc(computed.code.edition || '') +
+      (state.settings.ieee ? ' · IEEE 315/141/242/399/446' : '') + '</div>' +
+      '<div style="font-size:8px;margin-top:1px">' + esc(computed.code.tableRef || '') +
+      (computed.code.status !== 'verified' ? ' — <b>' + esc(t(computed.code.status === 'partial' ? 'stPartial' : 'stUnavailable')) + '</b>' : '') + '</div></div>' +
+      '<div class="meta">' + esc(t('printDate')) + ': ' + new Date().toLocaleDateString(lang === 'ar' ? 'ar-EG' : 'en-GB') +
+      ' · ' + esc(t('printRev')) + ' ' + esc(state.project.rev || '0') + '</div></div>' +
+      '<h2>' + esc(t('printSld')) + '</h2>' + svg +
+      '<h2>' + esc(t('printTable')) + '</h2>' +
+      '<table><thead><tr>' +
+      '<th>#</th><th>' + esc(t('colName')) + '</th><th>' + esc(t('colPanel')) + '</th><th>' + esc(t('colType')) + '</th>' +
+      '<th>' + esc(t('colKW')) + '</th><th>' + esc(t('colKVA')) + '</th><th>' + esc(t('colPF')) + '</th><th>' + esc(t('colKd')) + '</th>' +
+      '<th>' + esc(t('colPh')) + '</th><th>' + esc(t('colIb')) + '</th><th>' + esc(t('colIn')) + '</th><th>' + esc(t('colCable')) + '</th>' +
+      '<th>' + esc(t('colLen')) + '</th><th>' + esc(t('colIz')) + '</th><th>' + esc(t('colVd')) + '</th><th>' + esc(t('colCum')) + '</th>' +
+      '</tr></thead><tbody>';
+    rows.forEach(function (r, i) {
+      var parent = r.parentId ? computed.byId[r.parentId] : null;
+      h += '<tr><td>' + (i + 1) + '</td>' +
+        '<td>' + esc(r.name) + '</td>' +
+        '<td>' + esc(parent ? parent.name : '—') + '</td>' +
+        '<td>' + esc(t(r.type === 'panel' ? 'typePanel' : 'typeLoad')) + '</td>' +
+        '<td>' + num(r.kw, 1) + '</td><td>' + num(r.kva, 1) + '</td><td>' + num(r.pf, 2) + '</td><td>' + num(r.kd, 2) + '</td>' +
+        '<td>' + r.phases + '</td><td>' + num(r.ib, 1) + '</td><td>' + num(r.breaker, 0) + '</td>' +
+        '<td>' + esc(r.cable) + '</td><td>' + num(r.lengthM, 0) + '</td><td>' + num(r.iz, 1) + '</td>' +
+        '<td>' + num(r.vdPct, 2) + '</td><td>' + num(r.cumPct, 2) + '</td></tr>';
+    });
+    h += '</tbody></table>' +
+      '<div class="p-foot"><b>' + esc(t('code')) + ':</b> ' + esc(computed.code.name) + ' — ' + esc(computed.code.edition || '') + ' — ' + esc(computed.code.tableRef || '') +
+      (computed.code.sourceUrl ? ' — ' + esc(computed.code.sourceUrl) : '') +
+      (computed.code.status !== 'verified' ? '<br><b>' + esc(t(computed.code.status === 'partial' ? 'stPartial' : 'stUnavailable')) + ':</b> ' + esc(computed.code.note) : '') +
+      '<br>' + esc(t('printTotal')) + ': ' + num(computed.total.dkva, 1) + ' kVA · ' + num(computed.total.ib, 1) + ' A · ' +
+      num(computed.total.breaker, 0) + ' A · ' + esc(computed.total.cable) +
+      '<span class="note">' + esc(t('printNote')) + '</span></div>';
+    document.getElementById('printArea').innerHTML = h;
+  }
+
+  /* ---------------- refresh ---------------- */
+  function refresh() {
+    computed = C.compute(state);
+    renderKpis();
+    renderResults();
+    renderSld();
+    renderPrint();
+    renderTreeTags();
+    save();
+  }
+
+  /* update only the small badges inside the editor, keeping input focus */
+  function renderTreeTags() {
+    var blocks = document.querySelectorAll('#treeHost .pblock');
+    /* simplest reliable way: rebuild tags in place */
+    var names = document.querySelectorAll('#treeHost .ptags');
+    var panels = [];
+    walk(state.root, function (n) { if (n.type === 'panel') panels.push(n); });
+    /* panels in DOM order match tree order */
+    for (var i = 0; i < names.length && i < panels.length; i++) {
+      var r = computed.byId[panels[i].id];
+      if (!r) continue;
+      names[i].innerHTML = '<span class="tag">Ib ' + num(r.ib, 1) + 'A</span>' +
+        '<span class="tag">In ' + num(r.breaker, 0) + 'A</span>' +
+        '<span class="tag">' + esc(r.cableShort) + '</span>' +
+        '<span class="tag ' + (r.status === 'ok' ? 'ok' : 'bad') + '">' + esc(t(r.status === 'ok' ? 'ok' : 'warn')) + '</span>';
+    }
+    var lrows = document.querySelectorAll('#treeHost .lrow');
+    var loads = [];
+    walk(state.root, function (n) { if (n.type === 'load') loads.push(n); });
+    for (var j = 0; j < lrows.length && j < loads.length; j++) {
+      var lr = computed.byId[loads[j].id];
+      var span = lrows[j].querySelector('.f.wide > span');
+      if (!lr || !span) continue;
+      span.innerHTML = esc(t('name')) + ' <span class="tag ' + (lr.status === 'ok' ? 'ok' : 'bad') + '">' +
+        num(lr.ib, 1) + 'A · ' + esc(lr.cableShort) + ' · ' + num(lr.cumPct, 2) + '%</span>';
+    }
+  }
+
+  /* ---------------- render: guide ---------------- */
+  function renderGuide() {
+    var G = window.SLD_GUIDE;
+    var keys = ['design', 'shop', 'revit'];
+    var active = state.guideTab || 'design';
+    var g = G[active] || G.design;
+    var chips = keys.map(function (k) {
+      return '<button class="chip' + (k === active ? ' on' : '') + '" data-guide="' + k + '">' + esc(G[k].title) + '</button>';
+    }).join('');
+    var steps = g.steps.map(function (s) {
+      var v = (s.v || []).map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('');
+      var m = (s.m || []).map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('');
+      return '<div class="gstep">' +
+        '<h3>' + esc(s.t) + '</h3>' +
+        '<p>' + esc(s.b) + '</p>' +
+        (v ? '<div class="gbox"><div class="gbox-t">' + esc(t('gValues')) + '</div><ul>' + v + '</ul></div>' : '') +
+        (m ? '<div class="gbox warn"><div class="gbox-t">' + esc(t('gMistakes')) + '</div><ul>' + m + '</ul></div>' : '') +
+        '</div>';
+    }).join('');
+    document.getElementById('guideHost').innerHTML =
+      '<div class="chips">' + chips + '</div>' +
+      '<div class="card"><div class="card-head"><h2>' + esc(g.title) + '</h2><div class="spacer"></div>' +
+      '<button class="btn solid" id="guidePdf" type="button">' + esc(t('pdf')) + '</button></div>' +
+      '<div class="card-body"><p class="gsub">' + esc(g.sub) + '</p>' + steps + '</div></div>';
+    document.getElementById('guidePdf').addEventListener('click', printGuide);
+    var cbs = document.querySelectorAll('#guideHost .chip');
+    for (var i = 0; i < cbs.length; i++) {
+      cbs[i].addEventListener('click', function () {
+        state.guideTab = this.getAttribute('data-guide');
+        renderGuide();
+        save();
+      });
+    }
+  }
+
+  function printGuide() {
+    var G = window.SLD_GUIDE;
+    var html = '';
+    ['design', 'shop', 'revit'].forEach(function (k) {
+      var g = G[k];
+      html += '<h2>' + esc(g.title) + '</h2><div class="p-sub">' + esc(g.sub) + '</div>';
+      g.steps.forEach(function (s) {
+        html += '<div class="p-step"><h3>' + esc(s.t) + '</h3><p>' + esc(s.b) + '</p>';
+        if (s.v && s.v.length) html += '<div class="p-lab">' + esc(t('gValues')) + ':</div><ul>' + s.v.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>';
+        if (s.m && s.m.length) html += '<div class="p-lab">' + esc(t('gMistakes')) + ':</div><ul>' + s.m.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>';
+        html += '</div>';
+      });
+    });
+    document.getElementById('printArea').innerHTML =
+      '<div class="p-head"><div><h1>' + esc(t('guideTitle')) + '</h1><div style="font-size:10px">' + esc(t('appTitle')) + ' — ' + esc(t('appSub')) + '</div></div>' +
+      '<div class="meta">' + new Date().toLocaleDateString(lang === 'ar' ? 'ar-EG' : 'en-GB') + '</div></div>' + html;
+    window.print();
+    setTimeout(function () { renderPrint(); }, 800);
+  }
+
+  /* ---------------- translated static blocks ---------------- */
+  function renderStatic() {
+    var set = function (id, txt) { var e = document.getElementById(id); if (e) e.textContent = txt; };
+    set('treeTitle', t('panels'));
+    set('resultsTitle', t('tabResults'));
+    set('sldTitle', t('tabSld'));
+    set('howTitle', t('howTitle'));
+    set('zoomFit', t('fit'));
+    set('disclaimerHost', t('disclaimer'));
+    var hb = document.getElementById('howBody');
+    if (hb) hb.innerHTML = t('howBody');
+    var zi = document.getElementById('zoomIn'), zo = document.getElementById('zoomOut');
+    if (zi) zi.title = t('zoomIn');
+    if (zo) zo.title = t('zoomOut');
+    var rst = document.getElementById('resetBtn');
+    if (rst) rst.title = t('reset');
+  }
+
+  /* ---------------- full render ---------------- */
+  function renderAll() {
+    computed = C.compute(state);
+    renderShell();
+    renderSettings();
+    renderTree();
+    renderStatic();
+    renderQuick();
+    renderGuide();
+    refresh();
+  }
+
+  /* ---------------- events ---------------- */
+  function bindEvents() {
+    document.querySelector('.tabs').addEventListener('click', function (e) {
+      var b = e.target.closest('button[data-tab]');
+      if (!b) return;
+      tab = b.getAttribute('data-tab');
+      renderShell();
+      if (tab === 'sld') { zoomMode = 'fit'; applyZoom(); }
+      if (tab === 'guide') renderGuide();
+      if (tab === 'quick') renderQuick();
+    });
+
+    document.getElementById('langBtn').addEventListener('click', function () {
+      lang = lang === 'ar' ? 'en' : 'ar';
+      state.lang = lang;
+      renderAll();
+    });
+
+    document.getElementById('pdfBtn').addEventListener('click', function () {
+      renderPrint();
+      window.print();
+    });
+
+    document.getElementById('svgBtn').addEventListener('click', function () {
+      var out = buildSvg();
+      var blob = new Blob([out.svg], { type: 'image/svg+xml;charset=utf-8' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = (state.project.name || 'sld').replace(/\s+/g, '-') + '.svg';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    });
+
+    document.getElementById('resetBtn').addEventListener('click', function () {
+      if (!window.confirm(t('confirmReset'))) return;
+      state = defaultState();
+      lang = state.lang;
+      renderAll();
+    });
+
+    document.getElementById('zoomIn').addEventListener('click', function () {
+      var host = document.getElementById('sldHost');
+      var fit = host.clientWidth > 20 ? Math.min(1, (host.clientWidth - 12) / svgW) : 1;
+      var cur = zoomMode === 'fit' ? fit : zoom;
+      zoom = Math.min(3, cur * 1.25); zoomMode = 'manual'; applyZoom();
+    });
+    document.getElementById('zoomOut').addEventListener('click', function () {
+      var host = document.getElementById('sldHost');
+      var fit = host.clientWidth > 20 ? Math.min(1, (host.clientWidth - 12) / svgW) : 1;
+      var cur = zoomMode === 'fit' ? fit : zoom;
+      zoom = Math.max(0.2, cur / 1.25); zoomMode = 'manual'; applyZoom();
+    });
+    document.getElementById('zoomFit').addEventListener('click', function () {
+      zoomMode = 'fit'; applyZoom();
+    });
+
+    window.addEventListener('resize', function () { if (tab === 'sld') applyZoom(); });
+
+    /* tree editor: delegated */
+    var treeHost = document.getElementById('treeHost');
+    treeHost.addEventListener('click', function (e) {
+      var btn = e.target.closest('button[data-act]');
+      if (!btn) return;
+      var act = btn.getAttribute('data-act');
+      var id = btn.getAttribute('data-id');
+      var node = findNode(id);
+      if (!node) return;
+      if (act === 'del') {
+        if (node === state.root) return;
+        removeNode(id);
+        renderTree(); refresh();
+      } else if (act === 'add-load') {
+        node.children = node.children || [];
+        node.children.push({
+          id: uid(), type: 'load',
+          name: (lang === 'ar' ? 'حمل ' : 'Load ') + (node.children.length + 1),
+          mode: 'kW', value: 5, phases: 3, pf: 0.85, kd: 1, lengthM: 20, cat: 'power'
+        });
+        renderTree(); refresh();
+      } else if (act === 'add-panel') {
+        node.children = node.children || [];
+        node.children.push({
+          id: uid(), type: 'panel',
+          name: (lang === 'ar' ? 'لوحة فرعية ' : 'Sub-panel ') + (node.children.length + 1),
+          lengthM: 20, kd: 1, children: []
+        });
+        renderTree(); refresh();
+      }
+    });
+
+    function onField(e) {
+      var el = e.target;
+      if (!el.dataset || !el.dataset.field) return;
+      var node = findNode(el.dataset.id);
+      if (!node) return;
+      var f = el.dataset.field;
+      if (f === 'name') node[f] = el.value;
+      else if (f === 'mode' || f === 'cat') node[f] = el.value;
+      else if (f === 'phases') node[f] = parseInt(el.value, 10) || 3;
+      else {
+        var v = parseFloat(el.value);
+        node[f] = isFinite(v) ? v : 0;
+      }
+      refresh();
+    }
+    treeHost.addEventListener('input', onField);
+    treeHost.addEventListener('change', function (e) {
+      var el = e.target;
+      if (el.tagName === 'SELECT') onField(e);
+    });
+  }
+
+  /* ---------------- init ---------------- */
+  function init() {
+    state = load();
+    var q = null;
+    try { q = new URLSearchParams(location.search); } catch (e) { q = null; }
+    if (q && q.get('tab')) tab = q.get('tab');
+    lang = (q && q.get('lang')) || state.lang || 'ar';
+    state.lang = lang;
+    if (!state.project) state.project = { name: '', rev: '0' };
+    if (!state.quick) state.quick = { value: 30, unit: 'kW', phases: 3, voltage: 400, pf: 0.85, lengthM: 50, method: 'C', tempC: 40, groupCount: 1 };
+    if (!state.boq) state.boq = { waste: 10, prices: {} };
+    normalizeSettings();
+    renderAll();
+    bindEvents();
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();
+</script>
+</body>
+</html>
