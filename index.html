@@ -449,6 +449,14 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
 .basis details[open] summary:before { content: "▴ "; }
 .basis .b-src { color: #475569; margin-top: 2px; }
 .basis .b-eff { display: flex; flex-direction: column; gap: 1px; margin-top: 2px; color: #475569; }
+
+.gcode { max-width: 128px; height: 30px; border-radius: 8px; border: 1px solid rgba(255,255,255,.35);
+  background: rgba(255,255,255,.12); color: #fff; font-size: 11px; padding: 0 6px; }
+@media (max-width: 640px) { .gcode { max-width: 86px; font-size: 10px; } }
+#toast { position: fixed; inset-inline: 0; bottom: 18px; margin: 0 auto; width: max-content; max-width: 92%;
+  background: #0b2c47; color: #fff; font-size: 12px; padding: 8px 14px; border-radius: 999px;
+  opacity: 0; transform: translateY(8px); transition: .25s; pointer-events: none; z-index: 60; }
+#toast.show { opacity: 1; transform: translateY(0); }
 </style>
 </head>
 <body>
@@ -461,6 +469,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
   <div class="spacer"></div>
   <button id="svgBtn" type="button"></button>
   <button id="pdfBtn" class="primary" type="button"></button>
+  <select id="globalCode" class="gcode"></select>
   <button id="langBtn" type="button">EN</button>
   <button id="resetBtn" type="button"></button>
 </header>
@@ -2954,6 +2963,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
       tabCodes: 'أكواد',
       tabGuide: 'دليل',
       tabQuick: 'حاسبة سريعة',
+      codeChanged: 'اتغير الكود — النتائج اتحدّثت',
       tabMech: 'ميكانيكا',
       tabDemand: 'تقدير الأحمال',
       tabLowc: 'Low Current',
@@ -3103,6 +3113,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
       tabCodes: 'Codes',
       tabGuide: 'Guide',
       tabQuick: 'Quick',
+      codeChanged: 'Code changed - results updated',
       tabMech: 'Mechanical',
       tabDemand: 'Load estimate',
       tabLowc: 'Low Current',
@@ -3350,6 +3361,13 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     document.title = t('appTitle') + ' — ' + t('appSub');
     document.getElementById('appTitle').textContent = t('appTitle');
     document.getElementById('appSub').textContent = t('appSub');
+    var gc = document.getElementById('globalCode');
+    if (gc && window.SLD_CODES) {
+      gc.innerHTML = window.SLD_CODES.CODES.map(function (c) {
+        var nm = lang === 'ar' ? (c.nameAr || c.name) : c.name;
+        return '<option value="' + c.id + '"' + (c.id === state.settings.code ? ' selected' : '') + '>' + esc(nm) + '</option>';
+      }).join('');
+    }
     document.getElementById('langBtn').textContent = lang === 'ar' ? 'EN' : 'ع';
     document.getElementById('pdfBtn').textContent = t('pdf');
     document.getElementById('resetBtn').textContent = t('reset');
@@ -4723,7 +4741,32 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
   }
 
   /* ---------------- events ---------------- */
+  function setGlobalCode(v) {
+    state.settings.code = v;
+    if (state.demand) state.demand.code = v;
+    var c = curCode();
+    state.settings.vdBranch = c.vd.branch;
+    state.settings.vdTotal = c.vd.total;
+    if (!c.methods.some(function (m) { return m.id === state.quick.method; })) state.quick.method = c.methods[0].id;
+    normalizeSettings();
+    save(); renderAll();
+    var gc = document.getElementById('globalCode');
+    var nm = gc && gc.options[gc.selectedIndex] ? gc.options[gc.selectedIndex].text : v;
+    toast(t('codeChanged') + ': ' + nm);
+  }
+
+  function toast(msg) {
+    var el = document.getElementById('toast');
+    if (!el) { el = document.createElement('div'); el.id = 'toast'; document.body.appendChild(el); }
+    el.textContent = msg;
+    el.className = 'show';
+    clearTimeout(el._t);
+    el._t = setTimeout(function () { el.className = ''; }, 3200);
+  }
+
   function bindEvents() {
+    var gcEl = document.getElementById('globalCode');
+    if (gcEl) gcEl.addEventListener('change', function () { setGlobalCode(this.value); });
     document.querySelector('.tabs:not(.subtabs)').addEventListener('click', function (e) {
       var b = e.target.closest('button[data-tab]');
       if (!b) return;
