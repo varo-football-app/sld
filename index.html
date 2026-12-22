@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b2c47">
-<meta name="description" content="حساب وتصميم لوحات التوزيع الكهربائية: تيارات الأحمال، اختيار الكابلات والقواطع وفق IEC 60364-5-52، ورسم Single Line Diagram وتصدير PDF.">
+<meta name="description" content="أداة MEP: حساب الأحمال والكابلات والقواطع، رسم Single Line Diagram، ميكانيكا (تكييف/سباكة/حريق)، أنظمة ضعيفة، وحصر وكميات.">
 <title>سنجل لاين</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b2c47'/%3E%3Cpath d='M36 8 L20 36 h10 l-4 20 18-30 H33z' fill='%23f59e0b'/%3E%3C/svg%3E">
 <style>:root {
@@ -408,6 +408,10 @@ table.res td .ltr { display: inline-block; }
   .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .qgrid { grid-template-columns: 1fr 1fr; }
 }
+
+[hidden]{display:none!important;}
+.subtabs { position: sticky; top: 100px; z-index: 18; background: #f8fafc; }
+.subtabs button { font-size: 12px; padding: 6px 12px; }
 </style>
 </head>
 <body>
@@ -425,80 +429,73 @@ table.res td .ltr { display: inline-block; }
 </header>
 
 <nav class="tabs">
-  <button type="button" data-tab="quick" class="on"></button>
-  <button type="button" data-tab="lowc"></button>
+  <button type="button" data-tab="elec" class="on"></button>
   <button type="button" data-tab="mech"></button>
-  <button type="button" data-tab="upload"></button>
-  <button type="button" data-tab="data"></button>
-  <button type="button" data-tab="results"></button>
-  <button type="button" data-tab="sld"></button>
-  <button type="button" data-tab="boq"></button>
+  <button type="button" data-tab="takeoff"></button>
+  <button type="button" data-tab="codes"></button>
   <button type="button" data-tab="guide"></button>
+</nav>
+
+<nav class="tabs subtabs" id="subtabs">
+  <button type="button" data-sub="quick" class="on"></button>
+  <button type="button" data-sub="panels"></button>
+  <button type="button" data-sub="results"></button>
+  <button type="button" data-sub="sld"></button>
+  <button type="button" data-sub="lowc"></button>
+  <button type="button" data-sub="boq"></button>
 </nav>
 
 <div class="kpis" id="kpis"></div>
 
 <main>
-  <section id="view-quick">
-    <div id="quickHost"></div>
-  </section>
-
-  <section id="view-upload" hidden>
-    <div id="uploadHost"></div>
-  </section>
-
-  <section id="view-lowc" hidden>
-    <div id="lowcHost"></div>
-  </section>
-
-  <section id="view-mech" hidden>
-    <div id="mechHost"></div>
-  </section>
-
-  <section id="view-data">
-    <div id="settingsHost"></div>
-    <div class="card">
-      <div class="card-head"><h2 id="treeTitle"></h2></div>
-      <div class="card-body" id="treeHost"></div>
-    </div>
-    <details class="how">
-      <summary id="howTitle"></summary>
-      <div id="howBody"></div>
-    </details>
-    <p class="disclaimer" id="disclaimerHost"></p>
-  </section>
-
-  <section id="view-results" hidden>
-    <div class="card">
-      <div class="card-head"><h2 id="resultsTitle"></h2></div>
-      <div id="resultsHost"></div>
-    </div>
-    <p class="disclaimer" id="disclaimerResults"></p>
-  </section>
-
-  <section id="view-sld" hidden>
-    <div class="card">
-      <div class="card-head">
-        <h2 id="sldTitle"></h2>
-        <div class="spacer"></div>
-        <div class="sldbar">
-          <button class="btn icon" id="zoomOut" type="button">−</button>
-          <button class="btn" id="zoomFit" type="button"></button>
-          <button class="btn icon" id="zoomIn" type="button">+</button>
-        </div>
+  <section id="view-elec">
+    <section id="view-quick"><div id="quickHost"></div></section>
+    <section id="view-data" hidden>
+      <div id="settingsHost"></div>
+      <div class="card">
+        <div class="card-head"><h2 id="treeTitle"></h2></div>
+        <div class="card-body" id="treeHost"></div>
       </div>
-      <div class="sldwrap" id="sldHost"></div>
-      <div class="hint" id="sldHint"></div>
-    </div>
+      <details class="how">
+        <summary id="howTitle"></summary>
+        <div id="howBody"></div>
+      </details>
+      <p class="disclaimer" id="disclaimerHost"></p>
+    </section>
+    <section id="view-results" hidden>
+      <div class="card">
+        <div class="card-head"><h2 id="resultsTitle"></h2></div>
+        <div id="resultsHost"></div>
+      </div>
+      <p class="disclaimer" id="disclaimerResults"></p>
+    </section>
+    <section id="view-sld" hidden>
+      <div class="card">
+        <div class="card-head">
+          <h2 id="sldTitle"></h2>
+          <div class="spacer"></div>
+          <div class="sldbar">
+            <button class="btn icon" id="zoomOut" type="button">−</button>
+            <button class="btn" id="zoomFit" type="button"></button>
+            <button class="btn icon" id="zoomIn" type="button">+</button>
+          </div>
+        </div>
+        <div class="sldwrap" id="sldHost"></div>
+        <div class="hint" id="sldHint"></div>
+      </div>
+    </section>
+    <section id="view-lowc" hidden><div id="lowcHost"></div></section>
   </section>
 
-<section id="view-boq" hidden>
-    <div id="boqHost"></div>
-  </section>
+  <section id="view-mech" hidden><div id="mechHost"></div></section>
 
-<section id="view-guide" hidden>
-    <div id="guideHost"></div>
-  </section>
+  <section id="view-upload" hidden><div id="uploadHost"></div></section>
+
+  <section id="view-boq" hidden><div id="boqHost"></div></section>
+
+  <section id="view-codes" hidden><div id="codesHost"></div></section>
+
+  <section id="view-guide" hidden><div id="guideHost"></div></section>
 </main>
 
 <div id="printArea"></div>
@@ -2101,6 +2098,70 @@ table.res td .ltr { display: inline-block; }
           ]
         }
       ]
+    },
+
+    chiller: {
+      title: 'اختيار الشيلر',
+      sub: 'مقارنات وأرقام عملية: مبرد بالهوا ولا بالمياه، نوع الضاغط، الكفاءة، عدد الوحدات، والملحقات — وقائمة مراجعة قبل الشراء',
+      table: {
+        head: ['النوع', 'مدى السعة', 'kW/TR نموذجي', 'المساحة', 'الضوضاء', 'مناسب لإيه'],
+        rows: [
+          ['مبرد بالهوا Scroll', '٥–٦٠ TR', '١.٠–١.١٥', 'سطح ٠.٣–٠.٥ م²/TR', 'عالية', 'مباني صغيرة/متوسطة، مكاتب، فلل'],
+          ['مبرد بالهوا Screw', '٦٠–٤٠٠ TR', '٠.٩٥–١.١٠', 'سطح ٠.٣–٠.٤ م²/TR', 'عالية', 'مولات، مستشفيات صغيرة، مشاريع بلا غرفة ماكينات'],
+          ['مبرد بالمياه Screw', '١٠٠–٥٠٠ TR', '٠.٦–٠.٧٥', 'غرفة ماكينات + برج', 'منخفضة', 'مولات كبيرة، مستشفيات، مصانع'],
+          ['مبرد بالمياه Centrifugal', '٣٠٠–٣٠٠٠ TR', '٠.٥٥–٠.٦٥', 'غرفة كبيرة + برج', 'منخفضة', 'مشاريع ضخمة، أحمال عالية ثابتة']
+        ]
+      },
+      steps: [
+        {
+          t: '١) مبرد بالهوا ولا بالمياه؟',
+          b: 'الفرق الحقيقي في الكهربا والمساحة والمياه. المبرد بالهوا بياخد كهربا أكتر بحوالي ٤٠–٦٠٪ من المبرد بالمياه، بس مش محتاج برج تبريد ولا غرفة ماكينات ولا معالجة مياه. فوق ٣٠٠–٤٠٠ TR المبرد بالمياه بيبقى أوفر في التشغيل بفارق واضح.',
+          v: ['بالهوا: ٠.٩٥–١.١٥ kW/TR، مساحة سطح، ضوضاء أعلى، صيانة أبسط', 'بالمياه: ٠.٦–٠.٧٥ kW/TR، برج + طلمبات + معالجة مياه', 'استهلاك مياه البرج ≈ ٠.٦–٠.٨ م³/ساعة لكل ١٠٠ TR', 'فوق ٤٣°م المبرد بالهوا بيفقد سعة — مهم في مصر صيفًا'],
+          m: ['اختيار مبرد بالهوا لحمل كبير بسبب عدم توفر مكان برج', 'إهمال استهلاك المياه ومعالجة البرج في حساب التشغيل']
+        },
+        {
+          t: '٢) نوع الضاغط',
+          b: 'Scroll للمساحات الصغيرة وكفاءته حلوة عند الأحمال الجزئية. Screw من ٦٠ لـ٥٠٠ TR وهو الأشهر في المشاريع المصرية المتوسطة والكبيرة. Centrifugal للمشاريع الضخمة وكفاءته عالية عند الحمل الكامل، وأداؤه بيضع عند الأحمال الصغيرة إلا لو فيه VFD.',
+          v: ['Scroll: ٥–٦٠ TR — أبسط وأرخص', 'Screw: ٦٠–٥٠٠ TR — توازن كفاءة/سعر', 'Centrifugal: ٣٠٠+ TR — الأحمال الكبيرة'],
+          m: ['اختيار Centrifugal لمبنى أحماله متذبذبة بدون VFD']
+        },
+        {
+          t: '٣) الكفاءة: COP و EER و kW/TR و IPLV',
+          b: 'kW/TR = ٣.٥١٧ ÷ COP. المهم في مصر مش الحمل الكامل — الشيلر بيشتغل معظم ساعات السنة على ٤٠–٧٠٪ حمل، فقارن بـ IPLV/NPLV مش Full Load بس. فرق ٠.١ kW/TR على شيلر ٣٠٠ TR = حوالي ٣٠ ك.وات طول ساعات التشغيل.',
+          v: ['kW/TR = 3.517 ÷ COP', 'EER (BTU/Wh) = 12 ÷ kW/TR', 'قارن IPLV/NPLV في العرض الفني', 'VFD بيحسن الأداء عند الأحمال الجزئية ١٥–٣٠٪'],
+          m: ['المقارنة على Full Load فقط', 'إهمال VFD في مشروع أحماله متغيرة']
+        },
+        {
+          t: '٤) اختيار السعة وعدد الوحدات',
+          b: 'السعة = الحمل المحسوب + هامش ١٠–١٥٪ (مش أكتر، الهامش الكبير بيخلي الشيلر يشتغل بحمل جزئي منخفض وكفاءته تقل). وحدة واحدة بسيطة لكن لو وقفت يتوقف التكييف كله؛ وحدتين ٥٠/٥٠ أو ٣ وحدات ٤٠/٤٠/٢٠ بيدّي مرونة.',
+          v: ['هامش ١٠–١٥٪ على الحمل المحسوب', 'وحدة واحدة: مباني صغيرة/غير حرجة', '٢ × ٥٠٪: الأكثر شيوعًا', '٣ وحدات: مرونة أعلى + احتياطي جزئي', 'N+1 للمستشفيات ومراكز البيانات بس'],
+          m: ['هامش ٣٠٪ فيبقى الشيلر بيشتغل ٣٠٪ حمل دايمًا', 'N+1 في مبنى إداري وتكلفة زيادة بدون داعي']
+        },
+        {
+          t: '٥) معايير القرار قبل الترسية',
+          b: 'الكفاءة لوحدها مش كفاية. احسب ساعات التشغيل السنوية × فرق kW/TR × سعر الكهرباء = فرق التكلفة السنوية، وقارنه بفرق السعر المبدئي. وبعدين شوف المساحة والوزن والضوضاء وتوفر قطع الغيار والخدمة في مصر والضمان.',
+          v: ['ساعات تشغيل × فرق kW/TR × تعريفة الكهرباء = فرق التشغيل السنوي', 'المساحة: سطح ولا غرفة ماكينات؟', 'الوزن على السطح', 'الفريون: R134a / R513A / R1234ze وتوافره', 'شبكة خدمة وقطع غيار في مصر + الضمان'],
+          m: ['الترسية على أرخص سعر بدون حساب تشغيل ١٠ سنين', 'شراء ماركة بدون خدمة محلية']
+        },
+        {
+          t: '٦) الملحقات اللي لازم تكون في العرض',
+          b: 'الشيلر لوحده مش نظام. لازم خزان تخزين (buffer) لتقليل التشغيل/الإيقاف، طلمبات (primary/secondary)، فلاتر، VFD للطلمبات، وبرج تبريد بحوض ومعالجة مياه لو مبرد بالمياه.',
+          v: ['Buffer: ١٠ لتر/ك.وات تبريد (٣–٥ لتر/ك.وات لو فيه VFD)', 'طلمبات primary/secondary + VFD', 'فلاتر على الماسورة + محابس عزل', 'برج تبريد: تصرف وapproach ومعالجة مياه', 'لوحة تحكم وتكامل مع BMS'],
+          m: ['شيلر بدون خزان تخزين → تشغيل/إيقاف متكرر', 'برج تبريد أصغر من التصرف المطلوب']
+        },
+        {
+          t: '٧) قائمة مراجعة قبل الشراء (١٠ نقاط)',
+          b: 'اتأكد من كل نقطة دي في العرض الفني قبل التوقيع:',
+          v: ['السعة عند الظروف الفعلية (٤٣–٤٦°م للهوا / ٣٢°م رطب للمياه) مش القياسية', 'kW/TR عند الحمل الكامل و IPLV/NPLV', 'نوع الضاغط وعدد الدوائر', 'الفريون ونوعه وتوافره', 'VFD موجود ولا لأ', 'الأبعاد والوزن ومساحة الصيانة', 'مستوى الصوت dB(A) عند مسافة محددة', 'الضمان: الكمبريسور والوحدة', 'قطع الغيار والخدمة في مصر', 'التكامل مع BMS والبروتوكول'],
+          m: []
+        },
+        {
+          t: '٨) أخطاء شائعة',
+          b: 'أغلب مشاكل الشيلرات بعد التشغيل سببها قرار اختيار مش حساب.',
+          v: ['سعة أكبر من اللازم → حمل جزئي منخفض وكفاءة ضعيفة', 'المقارنة على الحمل الكامل فقط وإهمال IPLV', 'برج تبريد صغير → ضغط تكثيف عالي وفصل', 'عدم وجود buffer → تشغيل/إيقاف متكرر', 'سرعة مياه عالية → صوت وتآكل', 'إهمال معالجة المياه → انسداد المكثف', 'شيلر على السطح بدون حساب وزن وحوامل'],
+          m: []
+        }
+      ]
     }
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = G;
@@ -2113,6 +2174,10 @@ table.res td .ltr { display: inline-block; }
     ar: {
       appTitle: 'سنجل لاين',
       appSub: 'حساب وتصميم لوحات التوزيع ورسم الـ SLD',
+      tabElec: 'كهرباء',
+      tabTakeoff: 'حصر',
+      tabCodes: 'أكواد',
+      tabGuide: 'دليل',
       tabQuick: 'حاسبة سريعة',
       tabMech: 'ميكانيكا',
       tabLowc: 'Low Current',
@@ -2257,6 +2322,10 @@ table.res td .ltr { display: inline-block; }
     en: {
       appTitle: 'SingleLine',
       appSub: 'Panel design: loads, cables, breakers and SLD',
+      tabElec: 'Electrical',
+      tabTakeoff: 'Take-off',
+      tabCodes: 'Codes',
+      tabGuide: 'Guide',
       tabQuick: 'Quick',
       tabMech: 'Mechanical',
       tabLowc: 'Low Current',
@@ -2415,7 +2484,8 @@ table.res td .ltr { display: inline-block; }
   var state = null;
   var computed = null;
   var lang = 'ar';
-  var tab = 'quick';
+  var tab = 'elec';
+  var sub = 'quick';
   var svgW = 800, svgH = 600, zoomMode = 'fit', zoom = 1;
 
   /* ---------------- helpers ---------------- */
@@ -2492,6 +2562,11 @@ table.res td .ltr { display: inline-block; }
   }
 
   /* ---------------- render: shell ---------------- */
+  function show(id, on) {
+    var el = document.getElementById(id);
+    if (el) el.hidden = !on;
+  }
+
   function renderShell() {
     document.documentElement.lang = lang;
     document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
@@ -2502,23 +2577,65 @@ table.res td .ltr { display: inline-block; }
     document.getElementById('pdfBtn').textContent = t('pdf');
     document.getElementById('resetBtn').textContent = t('reset');
     document.getElementById('svgBtn').textContent = t('svg');
-    var tabs = document.querySelectorAll('.tabs button');
+
+    var topMap = { elec: 'tabElec', mech: 'tabMech', takeoff: 'tabTakeoff', codes: 'tabCodes', guide: 'tabGuide' };
+    var tabs = document.querySelectorAll('.tabs:not(.subtabs) button');
     for (var i = 0; i < tabs.length; i++) {
       var k = tabs[i].getAttribute('data-tab');
-      tabs[i].textContent = t('tab' + k.charAt(0).toUpperCase() + k.slice(1));
+      tabs[i].textContent = t(topMap[k] || k);
       tabs[i].classList.toggle('on', k === tab);
     }
-    document.getElementById('view-quick').hidden = tab !== 'quick';
-    document.getElementById('view-mech').hidden = tab !== 'mech';
-    document.getElementById('view-upload').hidden = tab !== 'upload';
-    document.getElementById('view-lowc').hidden = tab !== 'lowc';
+    var subMap = { quick: 'tabQuick', panels: 'tabData', results: 'tabResults', sld: 'tabSld', lowc: 'tabLowc', boq: 'tabBoq' };
+    var subs = document.querySelectorAll('.subtabs button');
+    for (var j = 0; j < subs.length; j++) {
+      var sk = subs[j].getAttribute('data-sub');
+      subs[j].textContent = t(subMap[sk] || sk);
+      subs[j].classList.toggle('on', sk === sub);
+    }
+    document.getElementById('subtabs').hidden = tab !== 'elec';
+
+    var isElec = tab === 'elec';
+    show('view-elec', isElec);
+    show('view-quick', isElec && sub === 'quick');
+    show('view-data', isElec && sub === 'panels');
+    show('view-results', isElec && sub === 'results');
+    show('view-sld', isElec && sub === 'sld');
+    show('view-lowc', isElec && sub === 'lowc');
+    show('view-boq', (isElec && sub === 'boq') || tab === 'takeoff');
+    show('view-mech', tab === 'mech');
+    show('view-upload', tab === 'takeoff');
+    show('view-codes', tab === 'codes');
+    show('view-guide', tab === 'guide');
+
     var kp = document.getElementById('kpis');
-    if (kp) kp.style.display = (tab === 'quick' || tab === 'guide' || tab === 'mech' || tab === 'upload' || tab === 'lowc') ? 'none' : '';
-    document.getElementById('view-data').hidden = tab !== 'data';
-    document.getElementById('view-results').hidden = tab !== 'results';
-    document.getElementById('view-sld').hidden = tab !== 'sld';
-    document.getElementById('view-guide').hidden = tab !== 'guide';
-    document.getElementById('view-boq').hidden = tab !== 'boq';
+    if (kp) kp.style.display = (isElec && (sub === 'panels' || sub === 'results' || sub === 'sld')) ? '' : 'none';
+  }
+
+  /* ---------------- render: codes reference ---------------- */
+  function renderCodes() {
+    var host = document.getElementById('codesHost');
+    if (!host) return;
+    var list = SLD_CODES.CODES.map(function (c) {
+      var ok = c.status === 'verified';
+      var col = ok ? '#047857' : (c.status === 'partial' ? '#b45309' : '#b91c1c');
+      return '<div class="pblock" style="border-inline-start-color:' + col + '">' +
+        '<div class="phead"><b style="flex:1 1 auto">' + esc(lang === 'ar' ? (c.nameAr || c.name) : c.name) + '</b>' +
+        '<span class="pill ' + (ok ? 'ok' : 'bad') + '">' +
+        esc(t(ok ? 'stVerified' : (c.status === 'partial' ? 'stPartial' : 'stUnavailable'))) + '</span></div>' +
+        '<div class="sub" style="margin-top:4px"><b>' + esc(t('tableRef')) + ':</b> ' + esc(c.tableRef) + '</div>' +
+        '<div class="sub"><b>' + esc(t('codeSource')) + ':</b> ' + esc(c.edition) + '</div>' +
+        (c.sourceUrl ? '<div class="sub"><a href="' + esc(c.sourceUrl) + '" target="_blank" rel="noopener">' + esc(c.sourceUrl) + '</a></div>' : '') +
+        '<div class="sub" style="margin-top:4px;line-height:1.7">' + esc(c.note) + '</div></div>';
+    }).join('');
+    var I = SLD_CODES.IEEE;
+    host.innerHTML =
+      '<div class="card"><div class="card-head"><h2>' + tt('الأكواد والمصادر', 'Codes and sources') + '</h2></div>' +
+      '<div class="card-body"><div class="srcline iswarn">' + tt('كل كود بجدوله وطبعته ومصدره. «جدول أصلي موثق» = الأرقام منقولة من نص الكود؛ «تحقق جزئي» = جزء مؤكد؛ «الجدول الأصلي غير متاح» = الحساب على جداول IEC المرجعية لحد ما نضيف النص الرسمي.', 'Each code with its table, edition and source. Verified = transcribed from the code text; partly verified = part confirmed; not available = calculated on the reference IEC tables until the official text is added.') + '</div>' +
+      list + '</div></div>' +
+      '<div class="card"><div class="card-head"><h2>IEEE</h2></div><div class="card-body">' +
+      '<div class="sub" style="line-height:1.9">' + [I.symbols, I.demand, I.coordination, I.study, I.commercial, I.emergency].map(esc).join('<br>') + '</div>' +
+      '<p class="disclaimer" style="padding:8px 0 0">' + tt('طبقة IEEE مطبقة على الرسم (رموز 315) ومراجع مكتوبة على المخطط والـPDF. حسابات تنسيق الحمايات وتيار القصر (242/399) لسه مش مضافة.', 'The IEEE layer covers drawing symbols (315) and the references printed on the diagram and PDF. Protection coordination and short-circuit calculations (242/399) are not included yet.') + '</p>' +
+      '</div></div>';
   }
 
   /* ---------------- render: low current ---------------- */
@@ -2849,6 +2966,48 @@ table.res td .ltr { display: inline-block; }
     var chip = function (id, label) {
       return '<button class="chip' + (m.tab === id ? ' on' : '') + '" data-mech="' + id + '" type="button">' + esc(label) + '</button>';
     };
+    if (m.tab === 'chguide') {
+      var G = window.SLD_GUIDE.chiller;
+      var tbl = '<div class="tablewrap"><table class="res"><thead><tr>' +
+        G.table.head.map(function (h) { return '<th>' + esc(h) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+        G.table.rows.map(function (r) { return '<tr>' + r.map(function (c) { return '<td>' + esc(c) + '</td>'; }).join('') + '</tr>'; }).join('') +
+        '</tbody></table></div>';
+      var secs = G.steps.map(function (st) {
+        var v = (st.v || []).map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('');
+        var mm = (st.m || []).map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('');
+        return '<div class="gstep"><h3>' + esc(st.t) + '</h3><p>' + esc(st.b) + '</p>' +
+          (v ? '<div class="gbox"><div class="gbox-t">' + esc(t('gValues')) + '</div><ul>' + v + '</ul></div>' : '') +
+          (mm ? '<div class="gbox warn"><div class="gbox-t">' + esc(t('gMistakes')) + '</div><ul>' + mm + '</ul></div>' : '') + '</div>';
+      }).join('');
+      var chipsHtml = '<div class="chips">' + chip('hvac', tt('تكييف', 'HVAC')) + chip('chiller', tt('شيلر', 'Chiller')) + chip('air', tt('تصرف الهوا', 'Airflow')) + chip('chguide', tt('اختيار الشيلر', 'Chiller selection')) + chip('plumb', tt('سباكة', 'Plumbing')) + chip('fire', tt('حريق', 'Fire fighting')) + '</div>';
+      document.getElementById('mechHost').innerHTML = chipsHtml +
+        '<div class="card"><div class="card-head"><h2>' + esc(G.title) + '</h2><div class="spacer"></div>' +
+        '<button class="btn solid" id="cgPdf" type="button">' + esc(t('pdf')) + '</button></div>' +
+        '<div class="card-body"><p class="gsub">' + esc(G.sub) + '</p>' + tbl + secs + '</div></div>';
+      document.getElementById('cgPdf').addEventListener('click', function () {
+        document.getElementById('printArea').innerHTML =
+          '<div class="p-head"><div><h1>' + esc(G.title) + '</h1><div style="font-size:10px">' + esc(G.sub) + '</div></div>' +
+          '<div class="meta">' + new Date().toLocaleDateString(lang === 'ar' ? 'ar-EG' : 'en-GB') + '</div></div>' +
+          '<table><thead><tr>' + G.table.head.map(function (h) { return '<th>' + esc(h) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+          G.table.rows.map(function (r) { return '<tr>' + r.map(function (c) { return '<td>' + esc(c) + '</td>'; }).join('') + '</tr>'; }).join('') +
+          '</tbody></table>' +
+          G.steps.map(function (st) {
+            return '<div class="p-step"><h3>' + esc(st.t) + '</h3><p>' + esc(st.b) + '</p>' +
+              (st.v && st.v.length ? '<ul>' + st.v.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' : '') + '</div>';
+          }).join('');
+        window.print();
+        setTimeout(function () { renderPrint(); }, 800);
+      });
+      var c2 = document.querySelectorAll('#mechHost .chip');
+      for (var q2 = 0; q2 < c2.length; q2++) {
+        c2[q2].addEventListener('click', function () {
+          state.mech.tab = this.getAttribute('data-mech');
+          renderMech(); save();
+        });
+      }
+      return;
+    }
+
     var fields = '';
     if (m.tab === 'hvac') {
       var types = [['residential', tt('سكني', 'Residential')], ['office', tt('مكاتب', 'Office')], ['retail', tt('تجاري', 'Retail')], ['restaurant', tt('مطعم', 'Restaurant')], ['warehouse', tt('مخزن', 'Warehouse')], ['mosque', tt('مسجد', 'Mosque')]];
@@ -2898,7 +3057,7 @@ table.res td .ltr { display: inline-block; }
     }
 
     var html = '' +
-      '<div class="chips">' + chip('hvac', tt('تكييف', 'HVAC')) + chip('chiller', tt('شيلر', 'Chiller')) + chip('air', tt('تصرف الهوا', 'Airflow')) + chip('plumb', tt('سباكة', 'Plumbing')) + chip('fire', tt('حريق', 'Fire fighting')) + '</div>' +
+      '<div class="chips">' + chip('hvac', tt('تكييف', 'HVAC')) + chip('chiller', tt('شيلر', 'Chiller')) + chip('air', tt('تصرف الهوا', 'Airflow')) + chip('chguide', tt('اختيار الشيلر', 'Chiller selection')) + chip('plumb', tt('سباكة', 'Plumbing')) + chip('fire', tt('حريق', 'Fire fighting')) + '</div>' +
       '<div class="card"><div class="card-head"><h2>' + tt('حاسبات ميكانيكا (تقديرية)', 'Mechanical calculators (estimate)') + '</h2></div>' +
       '<div class="card-body"><div class="qgrid">' + fields + '</div></div></div>' +
       '<div id="mechRes">' + mechResults() + '</div>' +
@@ -3727,23 +3886,32 @@ table.res td .ltr { display: inline-block; }
     renderMech();
     renderUpload();
     renderLowc();
+    renderCodes();
     renderGuide();
     refresh();
   }
 
   /* ---------------- events ---------------- */
   function bindEvents() {
-    document.querySelector('.tabs').addEventListener('click', function (e) {
+    document.querySelector('.tabs:not(.subtabs)').addEventListener('click', function (e) {
       var b = e.target.closest('button[data-tab]');
       if (!b) return;
       tab = b.getAttribute('data-tab');
       renderShell();
-      if (tab === 'sld') { zoomMode = 'fit'; applyZoom(); }
-      if (tab === 'guide') renderGuide();
-      if (tab === 'quick') renderQuick();
       if (tab === 'mech') renderMech();
-      if (tab === 'upload') renderUpload();
-      if (tab === 'lowc') renderLowc();
+      if (tab === 'takeoff') { renderUpload(); renderBoq(); }
+      if (tab === 'codes') renderCodes();
+      if (tab === 'guide') renderGuide();
+    });
+    document.querySelector('.subtabs').addEventListener('click', function (e) {
+      var b = e.target.closest('button[data-sub]');
+      if (!b) return;
+      sub = b.getAttribute('data-sub');
+      renderShell();
+      if (sub === 'sld') { zoomMode = 'fit'; applyZoom(); }
+      if (sub === 'quick') renderQuick();
+      if (sub === 'lowc') renderLowc();
+      if (sub === 'boq') renderBoq();
     });
 
     document.getElementById('langBtn').addEventListener('click', function () {
@@ -3853,6 +4021,10 @@ table.res td .ltr { display: inline-block; }
     var q = null;
     try { q = new URLSearchParams(location.search); } catch (e) { q = null; }
     if (q && q.get('tab')) tab = q.get('tab');
+    if (q && q.get('sub')) sub = q.get('sub');
+    var legacy = { quick: 'quick', panels: 'panels', data: 'panels', results: 'results', sld: 'sld', lowc: 'lowc', boq: 'boq' };
+    if (legacy[tab]) { sub = legacy[tab]; tab = 'elec'; }
+    if (tab === 'upload') tab = 'takeoff';
     if (q && q.get('mech') && state.mech) state.mech.tab = q.get('mech');
     lang = (q && q.get('lang')) || state.lang || 'ar';
     state.lang = lang;
