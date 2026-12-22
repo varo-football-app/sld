@@ -435,6 +435,20 @@ table.res.gtbl th { font-size: 10px; }
 /* روابط المصادر: معزولة LTR، تفضل جوه الكارت، وتتفتح بالضغط */
 a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width: 100%;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+
+/* سطر الأساس تحت كل إدخال */
+.basis { margin-top: 2px; font-size: 10px; line-height: 1.55; color: var(--muted); }
+.basis .basis-line { color: #334155; }
+.basis b { color: var(--ink-2); font-weight: 700; }
+.basis .b-rec { color: #0f766e; font-weight: 700; }
+.basis .b-rng { color: #334155; }
+.basis details { margin-top: 2px; }
+.basis summary { cursor: pointer; color: #1d4ed8; font-size: 9.5px; list-style: none; }
+.basis summary::-webkit-details-marker { display: none; }
+.basis summary:before { content: "▾ "; }
+.basis details[open] summary:before { content: "▴ "; }
+.basis .b-src { color: #475569; margin-top: 2px; }
+.basis .b-eff { display: flex; flex-direction: column; gap: 1px; margin-top: 2px; color: #475569; }
 </style>
 </head>
 <body>
@@ -1549,7 +1563,9 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     retail: 150,
     restaurant: 180,
     warehouse: 60,
-    mosque: 150
+    mosque: 150,
+    hospital: 160,
+    factory: 110
   };
 
   function coolingLoad(area, type, heightM) {
@@ -1694,6 +1710,139 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.SLD_MECH = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
+
+/* أساس كل إدخال: القيمة المقترحة + المدى المسموح + المصدر + تأثير الزيادة والنقص
+   المصادر: كود/معيار مذكور بالاسم، أو «مرجع تصميمي» لما تكون القيمة ممارسة هندسية مش جدول كود. */
+(function (root) {
+  function b(rec, range, src, up, down, upEn, downEn, srcEn) {
+    return { rec: rec, range: range, src: src, up: up, down: down, upEn: upEn, downEn: downEn, srcEn: srcEn || src };
+  }
+
+  var M = {
+    /* ---------- كهرباء ---------- */
+    'q-v': b('400 / 230 V', '380–415 V', 'جهد التوزيع المصري (3 فاز 400 V / 1 فاز 230 V)',
+      'جهد أعلى = تيار أقل لنفس القدرة، ومقطع أصغر',
+      'جهد أقل = تيار أعلى ومقطع أكبر، ونفس الكابل يسخن أكثر',
+      'Higher voltage = lower current, smaller cable', 'Lower voltage = higher current, bigger cable'),
+    'q-pf': b('0.85', '0.80–0.95', 'ممارسة تصميم؛ شركات التوزيع المصرية بتطالب بمعامل قدرة ≥ 0.9 لتفادي الغرامة',
+      'معامل قدرة أعلى = تيار أقل ومقطع أصغر (وحتى 0.95 الفرق بيبقى ملموس)',
+      'معامل قدرة أقل = تيار أعلى ومقطع أكبر، ومكثفات/فلتر مطلوب',
+      'Higher pf = lower current, smaller cable', 'Lower pf = higher current, bigger cable + correction'),
+    'q-temp': b('40 °C', '35–50 °C', 'حرارة التصميم الصيفية في مصر؛ معامل التصحيح من IEC 60364-5-52 جدول B.52.14',
+      'حرارة أعلى = سعة أقل، فالمقطع أو عدد الكابلات يزيد',
+      'حرارة أقل = سعة أعلى، ممكن مقطع أصغر',
+      'Higher ambient = lower ampacity, larger cable', 'Lower ambient = higher ampacity', 'IEC 60364-5-52 Table B.52.14'),
+    'q-grp': b('1', '1–6', 'IEC 60364-5-52 جدول B.52.17 (معامل التجميع)',
+      'عدد كابلات أكتر في نفس المسار = سعة أقل لكل كابل',
+      'كابل مفرد = أعلى سعة',
+      'More grouped cables = lower ampacity each', 'Single cable = full ampacity', 'IEC 60364-5-52 Table B.52.17'),
+    'q-len': b('حسب المشروع', '—', 'طول المسار الفعلي من اللوحة للحمل',
+      'طول أطول = هبوط جهد أعلى؛ فوق 40–50 م الهبوط غالباً هو اللي بيحدد المقطع مش السعة',
+      'طول أقصر = الهبوط أقل والسعة هي اللي بتحدد',
+      'Longer run = more voltage drop (often governs >40–50 m)', 'Shorter run = ampacity governs'),
+    'set-vdb': b('2.5 %', '1–3 %', 'ممارسة تصميم على أساس حد الهبوط الكلي 5 % (IEC 60364-5-52 / ممارسة مصرية)',
+      'هبوط مسموح أعلى = مقطع أصغر وتكلفة أقل، بس تشغيل أسوأ للمحركات',
+      'هبوط مسموح أقل = مقطع أكبر وتكلفة أعلى، وتشغيل أنضف',
+      'Higher allowed drop = smaller cable, worse motor starting', 'Lower allowed drop = bigger cable'),
+    'set-vdt': b('5 %', '3–5 %', 'حد الهبوط الكلي من نقطة التغذية للحمل (ممارسة IEC/المصرية)',
+      'أعلى من 5 % بيضر المحركات والحساسات',
+      'أقل من 3 % مكلف من غير فايدة غالباً',
+      'Above 5 % harms motors and sensitive loads', 'Below 3 % rarely worth the cost'),
+    'set-temp': b('40 °C', '35–50 °C', 'IEC 60364-5-52 جدول B.52.14',
+      'حرارة أعلى = سعة أقل', 'حرارة أقل = سعة أعلى', 'Higher ambient = lower ampacity', 'Lower ambient = higher ampacity', 'IEC 60364-5-52 Table B.52.14'),
+    'set-gc': b('1', '1–6', 'IEC 60364-5-52 جدول B.52.17',
+      'تجميع أكتر = سعة أقل', 'كابل مفرد = سعة كاملة', 'More grouping = less ampacity', 'Single cable = full ampacity', 'IEC 60364-5-52 Table B.52.17'),
+
+    /* ---------- ميكانيكا: تكييف ---------- */
+    'm-area': b('حسب المشروع', '—', 'مساحة الأرضية المكيفة من المخطط',
+      'مساحة أكبر = حمل أكبر ووحدات أكتر', 'مساحة أقل = حمل أقل', 'Bigger area = bigger load', 'Smaller area = smaller load'),
+    'm-height': b('2.7 م', '2.4–4.0 م', 'ارتفاع سقف شائع؛ معامل +8 % لكل 0.3 م فوق 2.7 (مرجع تصميمي)',
+      'سقف أعلى = حجم هوا أكبر وحمل أعلى (المعامل بيزيد 8 % لكل 0.3 م)',
+      'سقف أقل = حمل أقل، بس توزيع الهوا بيحتاج عناية',
+      'Higher ceiling = more load (+8 % per 0.3 m)', 'Lower ceiling = less load'),
+    'm-vel': b('5 م/ث', '4–6 م/ث (رئيسي) / 2.5–4 (فرعي)', 'SMACNA / ASHRAE — سرعات دكتات الهوا منخفضة السرعة (مرجع تصميمي)',
+      'سرعة أعلى = دكت أصغر وتكلفة أقل، بس ضجيج وفقد ضغط أعلى',
+      'سرعة أقل = دكت أكبر وتكلفة أعلى، وضجيج أقل',
+      'Higher velocity = smaller duct, more noise and pressure drop', 'Lower velocity = bigger duct, quieter', 'SMACNA / ASHRAE duct design practice'),
+    'm-flow': b('حسب الحمل', '—', 'تصرف الهوا = الحمل ÷ (1.2 × 1.005 × ΔT)',
+      'تصرف أعلى = سرعات أقل لنفس الدكت', 'تصرف أقل = سرعات أعلى', 'More airflow = lower velocity', 'Less airflow = higher velocity'),
+    'm-tr': b('حسب الحمل', '—', 'حمل التبريد المحسوب (1 TR = 3.517 kW)',
+      'حمل أكبر = تشيلر أكبر ومواسير أكبر', 'حمل أقل = وحدة أصغر', 'Bigger load = bigger chiller and pipes', 'Smaller load = smaller unit'),
+    'm-dt': b('5.5 °C', '5.5–7.0 °C', 'ΔT للمياه المبردة — ممارسة تصميم (ASHRAE)',
+      'ΔT أكبر = تصرف مياه أقل ومواسير أصغر وطلمبة أصغر',
+      'ΔT أقل = تصرف أكبر ومواسير وطلمبة أكبر',
+      'Higher ΔT = less flow, smaller pipes and pump', 'Lower ΔT = more flow, bigger pipes', 'ASHRAE chilled-water design practice'),
+    'm-chv': b('1.5 م/ث', '1.2–2.4 م/ث', 'سرعات مياه مبردة شائعة (ASHRAE / Carrier Handbook)',
+      'سرعة أعلى = قطر أصغر وطلمبة أقوى وضجيج/تآكل أكتر',
+      'سرعة أقل = قطر أكبر وتكلفة مواسير أعلى، وتنضيف أفضل',
+      'Higher velocity = smaller pipe, more pumping power and erosion', 'Lower velocity = bigger pipe, cleaner operation', 'ASHRAE / Carrier Handbook'),
+
+    /* ---------- ميكانيكا: شيلر ---------- */
+    'm-ctr': b('حسب الحمل', '—', 'حمل التبريد الكلي (TR)',
+      'حمل أكبر = وحدة أكبر أو عدد وحدات أكتر', 'حمل أقل = وحدة أصغر', 'Bigger load = bigger unit', 'Smaller load = smaller unit'),
+    'm-cop': b('5.0', '3.0–6.5', 'كتالوجات الشركات: مبرد بالهوا 2.8–3.2، بالمياه 4.5–6.5 (عند شروط AHRI)',
+      'COP أعلى = ك.وات كهرباء أقل لنفس التبريد وتشغيل أرخص',
+      'COP أقل = استهلاك كهرباء أعلى وبريكر وكابل أكبر',
+      'Higher COP = less kW input, cheaper running', 'Lower COP = more kW, bigger breaker and cable', 'Manufacturer catalogues at AHRI conditions'),
+    'm-cdt': b('5.5 °C', '5.5–7.0 °C', 'ΔT للمياه المبردة — ممارسة تصميم',
+      'ΔT أكبر = تصرف ومواسير أصغر', 'ΔT أقل = تصرف ومواسير أكبر', 'Higher ΔT = less flow, smaller pipes', 'Lower ΔT = more flow'),
+    'm-cvel': b('1.5 م/ث', '1.2–2.4 م/ث', 'سرعات مياه مبردة شائعة (ASHRAE)',
+      'سرعة أعلى = قطر أصغر وفقد ضغط أعلى', 'سرعة أقل = قطر أكبر', 'Higher velocity = smaller pipe, more loss', 'Lower velocity = bigger pipe', 'ASHRAE chilled-water practice'),
+    'm-n': b('2', '1–4', 'N+1 للتشغيل والصيانة (ممارسة تصميم)',
+      'عدد أكتر = مرونة أعلى وتكلفة وصيانة أعلى', 'وحدة واحدة = لا يوجد احتياطي',
+      'More units = more resilience, more cost', 'Single unit = no standby'),
+    'm-clen': b('50 م', 'حسب المشروع', 'طول كابل التغذية — بيحدد هبوط الجهد',
+      'طول أطول = هبوط جهد أعلى وكابل أكبر', 'طول أقصر = هبوط أقل', 'Longer cable = more voltage drop', 'Shorter cable = less drop'),
+    'm-spare': b('نعم', '—', 'N+1 (ممارسة تصميم للمشاريع المهمة)', 'احتياطي = تشغيل مستمر أثناء الصيانة', 'بدون احتياطي = توقف عند أي عطل', 'Standby = continuity during service', 'No standby = downtime'),
+
+    /* ---------- ميكانيكا: تصرف الهوا ---------- */
+    'm-btu': b('حسب الحمل', '—', 'الحمل BTU/h (1 kW = 3412 BTU/h)',
+      'حمل أكبر = تصرف هوا أكبر', 'حمل أقل = تصرف أقل', 'Bigger load = more airflow', 'Smaller load = less airflow'),
+    'm-adt': b('10 °C', '8–12 °C', 'ΔT الهوا للتكييف — ممارسة تصميم (ASHRAE)',
+      'ΔT أكبر = تصرف هوا أقل ودكت أصغر، بس راحة أقل',
+      'ΔT أقل = تصرف أكبر ودكت أكبر وراحة أعلى',
+      'Higher ΔT = less air, smaller ducts, less comfort', 'Lower ΔT = more air, bigger ducts, better comfort', 'ASHRAE air-side design practice'),
+    'm-svel': b('4 م/ث', '4–6 رئيسي / 2.5–4 فرعي', 'SMACNA / ASHRAE (مرجع تصميمي)',
+      'سرعة أعلى = دكت أصغر وضجيج أعلى', 'سرعة أقل = دكت أكبر وضجيج أقل', 'Higher = smaller duct, more noise', 'Lower = bigger duct, quieter', 'SMACNA / ASHRAE'),
+    'm-rvel': b('3 م/ث', '3–5 م/ث', 'SMACNA / ASHRAE (دكت رجوع)',
+      'سرعة أعلى = دكت رجوع أصغر وضجيج أعلى', 'سرعة أقل = دكت أكبر وضجيج أقل', 'Higher = smaller return duct, noisier', 'Lower = bigger, quieter', 'SMACNA / ASHRAE'),
+    'm-utr': b('2 TR', '0.75–5 TR للوحدات المنفصلة', 'سعات الوحدات الشائعة في السوق',
+      'سعة وحدة أكبر = عدد وحدات أقل', 'سعة أصغر = عدد وحدات أكتر وتوزيع أفضل', 'Bigger unit = fewer units', 'Smaller unit = more units, better zoning'),
+
+    /* ---------- ميكانيكا: حريق ---------- */
+    'm-pump': b('حسب الحساب', '—', 'تصرف طلمبة الحريق من الحساب الهيدروليكي (NFPA 20 / الكود المصري للحريق)',
+      'تصرف أعلى = مواسير أكبر وخزان أكبر', 'تصرف أقل = مواسير أصغر', 'Higher flow = bigger pipes and tank', 'Lower flow = smaller pipes'),
+    'm-min': b('60 دقيقة', '30–90 دقيقة', 'مدة تشغيل التصميم — مرجع تصميمي (NFPA/الكود المصري)',
+      'مدة أطول = خزان مياه أكبر', 'مدة أقصر = خزان أصغر', 'Longer duration = bigger tank', 'Shorter duration = smaller tank')
+  };
+
+  var CSS_DONE = false;
+  function attach(root, lang) {
+    if (!root || !root.querySelector) return;
+    Object.keys(M).forEach(function (id) {
+      var el = root.querySelector('#' + id);
+      if (!el) return;
+      var lab = el.parentNode;
+      if (!lab || lab.querySelector('.basis')) return;
+      var d = M[id];
+      var ar = (lang || 'ar') !== 'en';
+      var div = document.createElement('div');
+      div.className = 'basis';
+      div.innerHTML =
+        '<div class="basis-line"><b>' + (ar ? 'الأساس' : 'Basis') + ':</b> ' +
+        '<span class="b-rec">' + d.rec + '</span>' +
+        (d.range && d.range !== '—' ? ' <span class="b-rng">(' + d.range + ')</span>' : '') +
+        '</div>' +
+        '<details><summary>' + (ar ? 'المصدر والتأثير' : 'Source & effect') + '</summary>' +
+        '<div class="b-src">' + (ar ? d.src : d.srcEn) + '</div>' +
+        '<div class="b-eff"><span>↑ ' + (ar ? d.up : d.upEn) + '</span><span>↓ ' + (ar ? d.down : d.downEn) + '</span></div>' +
+        '</details>';
+      lab.appendChild(div);
+    });
+  }
+
+  root.SLD_BASIS = { map: M, attach: attach };
+})(typeof window !== 'undefined' ? window : this);
 </script>
 <script>/* محتوى الدليل الإرشادي — عربي مصري، عملي، منفصل تمامًا عن الحسابات */
 (function (root) {
@@ -2789,6 +2938,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
       '<p class="disclaimer">' + tt('قيم تقديرية للتخطيط المبدئي (تغطيات وأحمال شائعة) — التصميم النهائي بكود النظام وكتالوج الأجهزة.', 'Planning estimates (typical coverages and loads) - final design per the system code and device datasheets.') + '</p>';
 
     document.getElementById('lowcHost').innerHTML = html;
+    if (window.SLD_BASIS) window.SLD_BASIS.attach(document.getElementById('lowcHost'), lang);
     var els = document.querySelectorAll('#lowcHost [data-lck]');
     for (var i = 0; i < els.length; i++) {
       els[i].addEventListener(els[i].tagName === 'SELECT' ? 'change' : 'input', function () {
@@ -3033,7 +3183,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
 
     var fields = '';
     if (m.tab === 'hvac') {
-      var types = [['residential', tt('سكني', 'Residential')], ['office', tt('مكاتب', 'Office')], ['retail', tt('تجاري', 'Retail')], ['restaurant', tt('مطعم', 'Restaurant')], ['warehouse', tt('مخزن', 'Warehouse')], ['mosque', tt('مسجد', 'Mosque')]];
+      var types = [['residential', tt('سكني', 'Residential')], ['office', tt('مكاتب', 'Office')], ['retail', tt('تجاري', 'Retail')], ['restaurant', tt('مطعم', 'Restaurant')], ['warehouse', tt('مخزن', 'Warehouse')], ['mosque', tt('مسجد', 'Mosque')], ['hospital', tt('مستشفى', 'Hospital')], ['factory', tt('مصنع', 'Factory')]];
       fields =
         '<label class="f"><span>' + tt('المساحة م²', 'Area m²') + '</span><input id="m-area" type="number" min="1" step="1" value="' + m.area + '"></label>' +
         '<label class="f"><span>' + tt('نوع المكان', 'Space type') + '</span><select id="m-type">' +
@@ -3087,6 +3237,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
       '<p class="disclaimer">' + tt('قيم تقديرية للتخطيط المبدئي (مساحات/تصرفات/أقطار شائعة) — التصميم النهائي بالكود المختص وكتالوجات الوحدات.', 'Estimates for early planning (areas, flows, common sizes) - final design per the governing code and unit catalogues.') + '</p>';
 
     document.getElementById('mechHost').innerHTML = html;
+    if (window.SLD_BASIS) window.SLD_BASIS.attach(document.getElementById('mechHost'), lang);
 
     function bindNum(id, key) {
       var el = document.getElementById(id);
@@ -3274,6 +3425,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
       '<p class="disclaimer">' + esc(code.note) + '</p>';
 
     document.getElementById('quickHost').innerHTML = html;
+    if (window.SLD_BASIS) window.SLD_BASIS.attach(document.getElementById('quickHost'), lang);
 
     function bind(id, key, isNum) {
       var el = document.getElementById(id);
@@ -3380,6 +3532,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
       '<div class="sub" style="margin-top:5px;line-height:1.7">' + esc(code.note) + '</div></div>' +
       '</div></div>';
     document.getElementById('settingsHost').innerHTML = html;
+    if (window.SLD_BASIS) window.SLD_BASIS.attach(document.getElementById('settingsHost'), lang);
 
     document.getElementById('projName').addEventListener('input', function () {
       state.project.name = this.value;
