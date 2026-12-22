@@ -427,6 +427,7 @@ table.res td .ltr { display: inline-block; }
 <nav class="tabs">
   <button type="button" data-tab="quick" class="on"></button>
   <button type="button" data-tab="mech"></button>
+  <button type="button" data-tab="upload"></button>
   <button type="button" data-tab="data"></button>
   <button type="button" data-tab="results"></button>
   <button type="button" data-tab="sld"></button>
@@ -439,6 +440,10 @@ table.res td .ltr { display: inline-block; }
 <main>
   <section id="view-quick">
     <div id="quickHost"></div>
+  </section>
+
+  <section id="view-upload" hidden>
+    <div id="uploadHost"></div>
   </section>
 
   <section id="view-mech" hidden>
@@ -1265,6 +1270,96 @@ table.res td .ltr { display: inline-block; }
   };
 });
 </script>
+<script>/* قارئ DXF بسيط (ASCII) — يعدّ البلوكات (الرموز) ويستخرج النصوص والأطوال
+   مش قارئ كامل للـ DXF: بيغطي INSERT / TEXT / MTEXT / LINE / LWPOLYLINE */
+(function (root) {
+  function parse(text) {
+    var lines = text.split(/\r\n|\r|\n/);
+    var blocks = {};
+    var texts = [];
+    var lineCount = 0, lineLen = 0;
+    var section = null;
+    var ent = null;         /* current entity */
+    var layer = '0';
+    var lastCode = null;
+    var inBlockDef = false;
+
+    for (var i = 0; i + 1 < lines.length; i += 2) {
+      var code = lines[i].trim();
+      var val = lines[i + 1] === undefined ? '' : lines[i + 1];
+      var v = val.trim();
+      if (code === '0') {
+        /* close previous entity */
+        if (ent) {
+          if (ent.type === 'TEXT' || ent.type === 'MTEXT') {
+            if (ent.text) texts.push({ layer: ent.layer || '0', text: ent.text.trim() });
+          } else if (ent.type === 'LINE') {
+            var dx = (ent.x2 || 0) - (ent.x1 || 0), dy = (ent.y2 || 0) - (ent.y1 || 0);
+            lineLen += Math.sqrt(dx * dx + dy * dy);
+            lineCount++;
+          } else if (ent.type === 'LWPOLYLINE' && ent.pts && ent.pts.length > 1) {
+            for (var p = 1; p < ent.pts.length; p++) {
+              var ax = ent.pts[p - 1][0], ay = ent.pts[p - 1][1];
+              var bx = ent.pts[p][0], by = ent.pts[p][1];
+              lineLen += Math.sqrt((bx - ax) * (bx - ax) + (by - ay) * (by - ay));
+            }
+            lineCount++;
+          }
+        }
+        ent = null;
+        if (v === 'SECTION') { section = null; }
+        else if (v === 'ENDSEC') { section = null; }
+        else if (v === 'BLOCK') { inBlockDef = true; }
+        else if (v === 'ENDBLK') { inBlockDef = false; }
+        else if (!inBlockDef && (section === 'ENTITIES' || section === 'BLOCKS' || section === null)) {
+          ent = { type: v, layer: '0', pts: [] };
+          if (v === 'INSERT') ent.name = '';
+        }
+        lastCode = code;
+        continue;
+      }
+      if (code === '2' && v === 'ENTITIES') { section = 'ENTITIES'; continue; }
+      if (code === '2' && v === 'BLOCKS') { section = 'BLOCKS'; continue; }
+      if (!ent) continue;
+      if (code === '8') { ent.layer = v; layer = v; }
+      else if (code === '2' && ent.type === 'INSERT') { ent.name = v; }
+      else if (code === '1') { ent.text = (ent.text || '') + val; }
+      else if (code === '3') { ent.text = (ent.text || '') + val; }
+      else if (code === '10') { ent.x1 = parseFloat(v); ent.pts.push([parseFloat(v), 0]); }
+      else if (code === '20') { ent.y1 = parseFloat(v); if (ent.pts.length) ent.pts[ent.pts.length - 1][1] = parseFloat(v); }
+      else if (code === '11') { ent.x2 = parseFloat(v); }
+      else if (code === '21') { ent.y2 = parseFloat(v); }
+      lastCode = code;
+    }
+    /* INSERTs were collected above as entities; count them */
+    /* second pass: count INSERT block names (robust) */
+    for (var k = 0; k + 1 < lines.length; k += 2) {
+      if (lines[k].trim() === '0' && lines[k + 1].trim() === 'INSERT') {
+        for (var j = k + 2; j + 1 < lines.length; j += 2) {
+          var c2 = lines[j].trim();
+          if (c2 === '0') break;
+          if (c2 === '2') {
+            var nm = lines[j + 1].trim();
+            if (nm) blocks[nm] = (blocks[nm] || 0) + 1;
+            break;
+          }
+        }
+      }
+    }
+    return {
+      blocks: blocks,
+      texts: texts,
+      lineCount: lineCount,
+      lineLen: lineLen,
+      blockTotal: Object.keys(blocks).reduce(function (a, k) { return a + blocks[k]; }, 0)
+    };
+  }
+
+  var api = { parse: parse };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  root.SLD_DXF = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+</script>
 <script>/* حسابات ميكانيكا تقديرية (تكييف / سباكة / حريق) — قواعد عملية متعارف عليها، مش بديل عن كود التصميم */
 (function (root) {
   var TR_KW = 3.517;      /* 1 TR = 3.517 kW cooling */
@@ -1809,6 +1904,7 @@ table.res td .ltr { display: inline-block; }
       appSub: 'حساب وتصميم لوحات التوزيع ورسم الـ SLD',
       tabQuick: 'حاسبة سريعة',
       tabMech: 'ميكانيكا',
+      tabUpload: 'من ملف',
       tabData: 'اللوحات',
       quickTitle: 'حاسبة سريعة — قدرة ← كابل وقاطع',
       powerLabel: 'القدرة',
@@ -1951,6 +2047,7 @@ table.res td .ltr { display: inline-block; }
       appSub: 'Panel design: loads, cables, breakers and SLD',
       tabQuick: 'Quick',
       tabMech: 'Mechanical',
+      tabUpload: 'From file',
       tabData: 'Panels',
       quickTitle: 'Quick calculator - rating to cable and breaker',
       powerLabel: 'Rating',
@@ -2200,13 +2297,93 @@ table.res td .ltr { display: inline-block; }
     }
     document.getElementById('view-quick').hidden = tab !== 'quick';
     document.getElementById('view-mech').hidden = tab !== 'mech';
+    document.getElementById('view-upload').hidden = tab !== 'upload';
     var kp = document.getElementById('kpis');
-    if (kp) kp.style.display = (tab === 'quick' || tab === 'guide' || tab === 'mech') ? 'none' : '';
+    if (kp) kp.style.display = (tab === 'quick' || tab === 'guide' || tab === 'mech' || tab === 'upload') ? 'none' : '';
     document.getElementById('view-data').hidden = tab !== 'data';
     document.getElementById('view-results').hidden = tab !== 'results';
     document.getElementById('view-sld').hidden = tab !== 'sld';
     document.getElementById('view-guide').hidden = tab !== 'guide';
     document.getElementById('view-boq').hidden = tab !== 'boq';
+  }
+
+  /* ---------------- render: take-off from an uploaded file ---------------- */
+  function renderUploadResults() {
+    var u = state.upload;
+    var host = document.getElementById('upRes');
+    if (!host) return;
+    if (!u) { host.innerHTML = ''; return; }
+    if (u.error) {
+      host.innerHTML = '<div class="card"><div class="card-body"><b>' + esc(u.error) + '</b></div></div>';
+      return;
+    }
+    var rows = Object.keys(u.blocks).sort(function (a, b) { return u.blocks[b] - u.blocks[a]; }).map(function (k, i) {
+      return '<tr><td class="num">' + (i + 1) + '</td><td>' + esc(k) + '</td><td class="num"><b>' + u.blocks[k] + '</b></td></tr>';
+    }).join('');
+    var texts = u.texts.slice(0, 60).map(function (t, i) {
+      return '<tr><td class="num">' + (i + 1) + '</td><td>' + esc(t.layer) + '</td><td class="name">' + esc(t.text) + '</td></tr>';
+    }).join('');
+    host.innerHTML =
+      '<div class="qres">' +
+      '<div class="qcard"><div class="qk">' + tt('عدد الرموز (بلوكات)', 'Symbols (block inserts)') + '</div><div class="qv">' + u.blockTotal + '</div><div class="qt">' + Object.keys(u.blocks).length + tt(' نوع بلوك', ' block types') + '</div></div>' +
+      '<div class="qcard"><div class="qk">' + tt('عدد النصوص', 'Text items') + '</div><div class="qv">' + u.texts.length + '</div><div class="qt">' + tt('على كل الطبقات', 'all layers') + '</div></div>' +
+      '<div class="qcard"><div class="qk">' + tt('طول الخطوط', 'Line length') + '</div><div class="qv">' + u.lineLen.toFixed(0) + ' <small>' + tt('وحدة رسم', 'drawing units') + '</small></div><div class="qt">' + u.lineCount + tt(' خط', ' segments') + '</div></div>' +
+      '</div>' +
+      '<div class="card"><div class="card-head"><h2>' + tt('الرموز المستخرجة', 'Extracted symbols') + '</h2><div class="spacer"></div>' +
+      '<button class="btn" id="upCsv" type="button">' + esc(t('boqExportCsv')) + '</button></div>' +
+      '<div class="tablewrap"><table class="res"><thead><tr><th>#</th><th>' + tt('اسم البلوك', 'Block name') + '</th><th>' + tt('العدد', 'Count') + '</th></tr></thead><tbody>' + (rows || '<tr><td colspan="3">—</td></tr>') + '</tbody></table></div></div>' +
+      '<div class="card"><div class="card-head"><h2>' + tt('النصوص', 'Texts') + '</h2></div>' +
+      '<div class="tablewrap"><table class="res"><thead><tr><th>#</th><th>' + tt('الطبقة', 'Layer') + '</th><th>' + tt('النص', 'Text') + '</th></tr></thead><tbody>' + (texts || '<tr><td colspan="3">—</td></tr>') + '</tbody></table></div></div>' +
+      '<p class="disclaimer">' + tt('العدّ من البلوكات مباشر من الـ DXF (مش تخمين). راجع الأسماء قبل ما تحوّلها لحصر نهائي.', 'Counts come straight from the DXF block inserts. Review the names before turning them into a final take-off.') + '</p>';
+
+    document.getElementById('upCsv').addEventListener('click', function () {
+      function q(v) { return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; }
+      var out = [[tt('النوع', 'Type'), tt('الاسم/النص', 'Name/text'), tt('العدد', 'Count')].map(q).join(',')];
+      Object.keys(u.blocks).forEach(function (k) { out.push([q('block'), q(k), u.blocks[k]].join(',')); });
+      u.texts.forEach(function (t) { out.push([q('text'), q(t.text), 1].join(',')); });
+      var blob = new Blob(['\ufeff' + out.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'takeoff.csv';
+      document.body.appendChild(a); a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 800);
+    });
+  }
+
+  function renderUpload() {
+    var host = document.getElementById('uploadHost');
+    if (!host) return;
+    host.innerHTML =
+      '<div class="card"><div class="card-head"><h2>' + tt('حصر من ملف أوتوكاد', 'Take-off from a CAD file') + '</h2></div>' +
+      '<div class="card-body">' +
+      '<div class="srcline iswarn"><b>' + tt('اقبل DXF أو PDF.', 'Upload DXF or PDF.') + '</b> ' +
+      tt('ملف DWG اعمله من الأوتوكاد: Save As → DXF، وبعدين ارفعه هنا. الـ DXF أدق نتيجة لأنه بيعدّ الرموز بالاسم.', 'For DWG, use Save As → DXF in AutoCAD first. DXF gives exact counts by block name.') + '</div>' +
+      '<div class="f" style="margin-top:10px"><span>' + tt('اختر الملف (DXF)', 'Choose file (DXF)') + '</span>' +
+      '<input type="file" id="fileIn" accept=".dxf,.DXF,text/plain"></div>' +
+      '<p class="disclaimer" style="padding:10px 0 0">' + tt('PDF وصور: قراءة الـ OCR لسه مش مضافة — ارفع DXF دلوقتي، أو أدخل السطور بإيدك في وضع اللوحة.', 'PDF and images: OCR is not in this build yet - upload DXF, or enter the rows by hand in the panel view.') + '</p>' +
+      '</div></div>' +
+      '<div id="upRes"></div>';
+    var inp = document.getElementById('fileIn');
+    inp.addEventListener('change', function () {
+      var f = this.files && this.files[0];
+      if (!f) return;
+      if (!/\.dxf$/i.test(f.name)) {
+        state.upload = { error: tt('الملف مش DXF — حوّل الـ DWG لـ DXF من الأوتوكاد الأول.', 'Not a DXF file - convert the DWG to DXF in AutoCAD first.') };
+        renderUploadResults(); return;
+      }
+      var reader = new FileReader();
+      reader.onload = function () {
+        try {
+          state.upload = window.SLD_DXF.parse(String(reader.result));
+          state.upload.name = f.name;
+        } catch (e) {
+          state.upload = { error: tt('مش قادر أقرا الملف ده.', 'Could not read this file.') };
+        }
+        renderUploadResults();
+      };
+      reader.readAsText(f, 'utf-8');
+    });
+    renderUploadResults();
   }
 
   /* ---------------- render: mechanics (HVAC / plumbing / fire) ---------------- */
@@ -3121,6 +3298,7 @@ table.res td .ltr { display: inline-block; }
     renderStatic();
     renderQuick();
     renderMech();
+    renderUpload();
     renderGuide();
     refresh();
   }
@@ -3136,6 +3314,7 @@ table.res td .ltr { display: inline-block; }
       if (tab === 'guide') renderGuide();
       if (tab === 'quick') renderQuick();
       if (tab === 'mech') renderMech();
+      if (tab === 'upload') renderUpload();
     });
 
     document.getElementById('langBtn').addEventListener('click', function () {
@@ -3251,6 +3430,7 @@ table.res td .ltr { display: inline-block; }
     if (!state.quick) state.quick = { value: 30, unit: 'kW', phases: 3, voltage: 400, pf: 0.85, lengthM: 50, method: 'C', tempC: 40, groupCount: 1 };
     if (!state.boq) state.boq = { waste: 10, prices: {} };
     if (!state.mech) state.mech = mechDefaults();
+    if (!state.upload) state.upload = null;
     normalizeSettings();
     renderAll();
     bindEvents();
