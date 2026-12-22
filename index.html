@@ -382,6 +382,11 @@ details.how div { font-size: 12px; line-height: 1.9; color: var(--ink-2); margin
   .card-head .tag { display: none; }
   .qcard .qv { font-size: 19px; }
 }
+
+.ltr { direction: ltr; unicode-bidi: isolate; display: inline-block; }
+.qcard .qv { direction: ltr; text-align: start; unicode-bidi: isolate; }
+.qcard .qt { direction: ltr; text-align: start; unicode-bidi: isolate; }
+table.res td .ltr { display: inline-block; }
 </style>
 </head>
 <body>
@@ -608,8 +613,8 @@ details.how div { font-size: 12px; line-height: 1.9; color: var(--ink-2); margin
   ];
 
   var IEC_CONDUCTORS = [
-    { id: 'pvc', label: 'PVC 70°C', labelAr: 'PVC — 70°م', tmax: 70 },
-    { id: 'xlpe', label: 'XLPE 90°C', labelAr: 'XLPE — 90°م', tmax: 90 }
+    { id: 'pvc', label: 'PVC 70°C', labelAr: 'PVC — 70°C', tmax: 70 },
+    { id: 'xlpe', label: 'XLPE 90°C', labelAr: 'XLPE — 90°C', tmax: 90 }
   ];
 
   var IEC_GROUP_ARR = [
@@ -1982,6 +1987,7 @@ details.how div { font-size: 12px; line-height: 1.9; color: var(--ink-2); margin
     if (!isFinite(n)) return '—';
     return n.toFixed(d == null ? 1 : d);
   }
+  function ltr(s) { return '<span class="ltr">' + esc(s) + '</span>'; }
   function uid() {
     return 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
   }
@@ -2056,6 +2062,8 @@ details.how div { font-size: 12px; line-height: 1.9; color: var(--ink-2); margin
       tabs[i].classList.toggle('on', k === tab);
     }
     document.getElementById('view-quick').hidden = tab !== 'quick';
+    var kp = document.getElementById('kpis');
+    if (kp) kp.style.display = (tab === 'quick' || tab === 'guide' || tab === 'codes') ? 'none' : '';
     document.getElementById('view-data').hidden = tab !== 'data';
     document.getElementById('view-results').hidden = tab !== 'results';
     document.getElementById('view-sld').hidden = tab !== 'sld';
@@ -2143,7 +2151,7 @@ details.how div { font-size: 12px; line-height: 1.9; color: var(--ink-2); margin
       card(t('resLoad'), num(r.kw, 1), 'kW · ' + num(r.kva, 1) + ' kVA', esc(loadTrace)) +
       card(t('resCurrent'), num(r.ib, 1), 'A', esc(curTrace)) +
       card(t('resBreaker'), num(d.breaker, 0), 'A', esc(brTrace)) +
-      card(t('resCable'), esc(d.cableShort), '', esc(cabTrace) + '<br>' + esc(d.cable) + ' · ' + esc(cores) + ' ' + esc(t('coresTxt'))) +
+      card(t('resCable'), ltr(d.cableShort), '', esc(cabTrace) + '<br>' + esc(d.cable) + ' · ' + esc(cores) + ' ' + esc(t('coresTxt'))) +
       card(t('resVd'), num(d.vdPct, 2), '%', esc(vdTrace), vdOk ? 'good' : 'bad') +
       '</div>';
   }
@@ -2332,7 +2340,7 @@ details.how div { font-size: 12px; line-height: 1.9; color: var(--ink-2); margin
     if (r) {
       tags += '<span class="tag">Ib ' + num(r.ib, 1) + 'A</span>';
       tags += '<span class="tag">In ' + num(r.breaker, 0) + 'A</span>';
-      tags += '<span class="tag">' + esc(r.cableShort) + '</span>';
+      tags += '<span class="tag">' + ltr(r.cableShort) + '</span>';
       tags += '<span class="tag ' + (r.status === 'ok' ? 'ok' : 'bad') + '">' + esc(t(r.status === 'ok' ? 'ok' : 'warn')) + '</span>';
     }
     var h = '' +
@@ -2410,7 +2418,7 @@ details.how div { font-size: 12px; line-height: 1.9; color: var(--ink-2); margin
       '<div class="kpi"><div class="k">' + esc(t('mainCurrent')) + '</div><div class="v">' + num(tot.ib, 1) +
       ' <small>A</small></div></div>' +
       '<div class="kpi"><div class="k">' + esc(t('mainBreaker')) + '</div><div class="v">' + num(tot.breaker, 0) +
-      ' <small>A</small></div><div class="k">' + esc(tot.cableShort) + '</div></div>' +
+      ' <small>A</small></div><div class="k">' + ltr(tot.cableShort) + '</div></div>' +
       '<div class="kpi"><div class="k">' + esc(t('maxVd')) + '</div><div class="v">' + num(maxVd, 2) +
       ' <small>% / ' + num(state.settings.vdTotal, 1) + '%</small></div></div>' +
       '<div class="kpi' + (warn ? ' warn' : '') + '"><div class="k">' + esc(t('warnCount')) + '</div><div class="v">' + warn + '</div></div>';
@@ -2444,7 +2452,7 @@ details.how div { font-size: 12px; line-height: 1.9; color: var(--ink-2); margin
         '<td class="num">' + r.phases + '</td>' +
         '<td class="num"><b>' + num(r.ib, 1) + '</b></td>' +
         '<td class="num"><b>' + num(r.breaker, 0) + '</b></td>' +
-        '<td>' + esc(r.cableShort) + '</td>' +
+        '<td>' + ltr(r.cableShort) + '</td>' +
         '<td class="num">' + num(r.lengthM, 0) + '</td>' +
         '<td class="num">' + num(r.iz, 1) + '</td>' +
         '<td class="num">' + num(r.vdPct, 2) + '</td>' +
@@ -2615,8 +2623,8 @@ details.how div { font-size: 12px; line-height: 1.9; color: var(--ink-2); margin
       '.src{fill:#f1f5f9;stroke:#0f3d63;stroke-width:1.8}' +
       '.srct{font:bold 11px "Segoe UI",Tahoma,Arial;fill:#0f3d63;text-anchor:middle}' +
       '.nm{font:bold 11.5px "Segoe UI",Tahoma,Arial;fill:#0f172a}' +
-      '.lbl{font:bold 10px "Segoe UI",Tahoma,Arial;fill:#334155}' +
-      '.lbl2{font:9px "Segoe UI",Tahoma,Arial;fill:#64748b}' +
+      '.lbl{font:bold 10px "Segoe UI",Tahoma,Arial;fill:#334155;direction:ltr}' +
+      '.lbl2{font:9px "Segoe UI",Tahoma,Arial;fill:#64748b;direction:ltr}' +
       '.lblw{font:9px "Segoe UI",Tahoma,Arial;fill:#b91c1c}' +
       '.tb1{font:bold 10.5px "Segoe UI",Tahoma,Arial;fill:#0f172a}' +
       '.tb2{font:8.5px "Segoe UI",Tahoma,Arial;fill:#475569}' +
@@ -2712,7 +2720,7 @@ details.how div { font-size: 12px; line-height: 1.9; color: var(--ink-2); margin
       if (!r) continue;
       names[i].innerHTML = '<span class="tag">Ib ' + num(r.ib, 1) + 'A</span>' +
         '<span class="tag">In ' + num(r.breaker, 0) + 'A</span>' +
-        '<span class="tag">' + esc(r.cableShort) + '</span>' +
+        '<span class="tag">' + ltr(r.cableShort) + '</span>' +
         '<span class="tag ' + (r.status === 'ok' ? 'ok' : 'bad') + '">' + esc(t(r.status === 'ok' ? 'ok' : 'warn')) + '</span>';
     }
     var lrows = document.querySelectorAll('#treeHost .lrow');
@@ -2723,7 +2731,7 @@ details.how div { font-size: 12px; line-height: 1.9; color: var(--ink-2); margin
       var span = lrows[j].querySelector('.f.wide > span');
       if (!lr || !span) continue;
       span.innerHTML = esc(t('name')) + ' <span class="tag ' + (lr.status === 'ok' ? 'ok' : 'bad') + '">' +
-        num(lr.ib, 1) + 'A · ' + esc(lr.cableShort) + ' · ' + num(lr.cumPct, 2) + '%</span>';
+        num(lr.ib, 1) + 'A · ' + ltr(lr.cableShort) + ' · ' + num(lr.cumPct, 2) + '%</span>';
     }
   }
 
