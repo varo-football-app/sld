@@ -468,6 +468,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
 <nav class="tabs">
   <button type="button" data-tab="elec" class="on"></button>
   <button type="button" data-tab="mech"></button>
+  <button type="button" data-tab="demand"></button>
   <button type="button" data-tab="takeoff"></button>
   <button type="button" data-tab="codes"></button>
   <button type="button" data-tab="guide"></button>
@@ -525,6 +526,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
   </section>
 
   <section id="view-mech" hidden><div id="mechHost"></div></section>
+  <section id="view-demand" hidden><div id="demandHost"></div></section>
 
   <section id="view-upload" hidden><div id="uploadHost"></div></section>
 
@@ -2205,6 +2207,179 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
 
   root.SLD_LOAD.render = render;
 })(typeof window !== 'undefined' ? window : this);
+
+/* تقدير الأحمال: حمل متصل لكل نظام → معامل طلب → طلب أقصى → تيار/قاطع/كابل رئيسي → محول ومولد */
+(function (root) {
+  var SYS = [
+    { key: 'light', ar: 'إنارة', en: 'Lighting', wm2: 15, df: 1.0, src: 'NEC 220.42 (إنارة مستمرة 100%) / ممارسة 10–20 W/m²', srcEn: 'NEC 220.42 (continuous lighting 100%) / 10-20 W/m² practice' },
+    { key: 'power', ar: 'مآخذ/برايز', en: 'Receptacles', wm2: 20, df: 0.5, src: 'NEC 220.44 (أول 10 kVA 100% والباقي 50%)', srcEn: 'NEC 220.44 (first 10 kVA at 100%, remainder 50%)' },
+    { key: 'ac', ar: 'تكييف', en: 'HVAC', wm2: 45, df: 0.9, src: 'من حساب الحمل الحراري ÷ COP (أو 40–60 W/m² كهربي تقديري)', srcEn: 'From cooling load / COP (or 40-60 W/m² electrical estimate)' },
+    { key: 'mech', ar: 'ميكانيكا (طلمبات/مراوح)', en: 'Mechanical (pumps/fans)', wm2: 5, df: 0.8, src: 'NEC 220.50 (محركات) — ممارسة 3–8 W/m²', srcEn: 'NEC 220.50 (motors) - 3-8 W/m² practice' },
+    { key: 'lowc', ar: 'أنظمة ضعيفة', en: 'Low current', wm2: 2, df: 1.0, src: 'ممارسة 1–3 W/m² (إنذار/كاميرات/داتا)', srcEn: '1-3 W/m² practice (fire/CCTV/data)' }
+  ];
+
+  function defaults() {
+    var o = { area: 0, pf: 0.85, diversity: 0.9, lengthM: 30, voltage: 400, code: 'iec', insulation: 'pvc', method: 'C', tempC: 40, rows: {} };
+    SYS.forEach(function (s) { o.rows[s.key] = { wm2: s.wm2, df: s.df, on: true }; });
+    return o;
+  }
+
+  function compute(d, roomsTr) {
+    var area = d.area || 0;
+    var rows = SYS.map(function (s) {
+      var r = d.rows[s.key] || { wm2: s.wm2, df: s.df, on: true };
+      var wm2 = r.wm2;
+      if (s.key === 'ac' && roomsTr > 0) {
+        var kwElec = (roomsTr * 3.517) / 3.0;      /* COP 3.0 افتراضي للتبريد بالهوا */
+        wm2 = area > 0 ? (kwElec * 1000) / area : wm2;
+      }
+      var connected = area * wm2;
+      var demand = connected * (r.df == null ? s.df : r.df);
+      return { key: s.key, ar: s.ar, en: s.en, src: s.src, srcEn: s.srcEn, wm2: wm2, df: (r.df == null ? s.df : r.df), connected: connected, demand: demand, on: r.on !== false };
+    });
+    var connTot = 0, demTot = 0;
+    rows.forEach(function (r) { if (r.on) { connTot += r.connected; demTot += r.demand; } });
+    var maxDemand = demTot * (d.diversity || 1);
+    var kva = maxDemand / (d.pf || 0.85) / 1000;   /* kVA */
+    var ib = kva * 1000 / (Math.sqrt(3) * (d.voltage || 400));
+    return { rows: rows, connTot: connTot, demTot: demTot, maxDemand: maxDemand, kva: kva, ib: ib, area: area };
+  }
+
+  function render(host, state, lang, H) {
+    var tt = H.tt, esc = H.esc;
+    if (!state.demand) state.demand = defaults();
+    var d = state.demand;
+    if (!state.mech.rooms) state.mech.rooms = [];
+    var roomsTr = 0;
+    if (window.SLD_LOAD && state.mech.rooms.length) roomsTr = window.SLD_LOAD.totals(state.mech.rooms).tr;
+    if (!d.area) {
+      var a = 0;
+      state.mech.rooms.forEach(function (r) { a += r.L * r.W; });
+      d.area = Math.round(a) || 200;
+    }
+    var c = compute(d, roomsTr);
+
+    var code = window.SLD_CALC && window.SLD_CALC.byId ? window.SLD_CALC.byId(d.code) : null;
+    var res = null;
+    if (window.SLD_CALC && code) {
+      try {
+        res = window.SLD_CALC.design({
+          code: code, ib: c.ib, phases: 3, pf: d.pf, lengthM: d.lengthM,
+          insulation: d.insulation, method: d.method, tempC: d.tempC,
+          groupCount: 1, groupArr: code.groupArrangements ? code.groupArrangements[0] : null,
+          voltage: d.voltage, vdLimitPct: 5
+        });
+      } catch (e) { res = null; }
+    }
+
+    var rowsHtml = c.rows.map(function (r) {
+      var pct = c.demTot > 0 ? (r.demand / c.demTot) * 100 : 0;
+      return '<tr><td data-l="' + tt('النظام', 'System') + '"><label class="chk2"><input type="checkbox" data-on="' + r.key + '"' + (r.on ? ' checked' : '') + '><span>' + tt(r.ar, r.en) + '</span></label></td>' +
+        '<td data-l="W/m²" class="num"><input class="rin num" data-wm2="' + r.key + '" type="number" min="0" step="1" value="' + Math.round(r.wm2) + '"></td>' +
+        '<td data-l="' + tt('الحمل المتصل kW', 'Connected kW') + '" class="num"><span class="ltr">' + (r.connected / 1000).toFixed(1) + '</span></td>' +
+        '<td data-l="' + tt('معامل الطلب', 'DF') + '" class="num"><input class="rin num" data-df="' + r.key + '" type="number" min="0" max="1" step="0.05" value="' + r.df + '"></td>' +
+        '<td data-l="' + tt('الطلب kW', 'Demand kW') + '" class="num"><b><span class="ltr">' + (r.demand / 1000).toFixed(1) + '</span></b></td>' +
+        '<td data-l="%" class="num"><span class="ltr">' + pct.toFixed(0) + '%</span></td></tr>';
+    }).join('');
+
+    var srcRows = c.rows.map(function (r) {
+      return '<li><b>' + tt(r.ar, r.en) + ':</b> ' + tt(r.src, r.srcEn) + '</li>';
+    }).join('');
+
+    var tr = Math.max(0, c.kva * 1.25);           /* هامش 25% */
+    var gen = Math.max(0, c.kva * 1.15);          /* مولد 15% هامش */
+
+    host.innerHTML =
+      '<div class="card"><div class="card-head"><h2>' + tt('تقدير الأحمال من الرسمة', 'Load estimate from the drawing') + '</h2><div class="spacer"></div>' +
+      '<button class="btn" id="dm-csv" type="button">CSV</button> <button class="btn solid" id="dm-pdf" type="button">PDF</button></div>' +
+      '<div class="card-body"><div class="qgrid">' +
+      '<label class="f"><span>' + tt('المساحة الإجمالية م²', 'Total area m²') + '</span><input id="dm-area" type="number" min="1" step="10" value="' + Math.round(d.area) + '"></label>' +
+      '<label class="f"><span>' + tt('معامل القدرة', 'Power factor') + '</span><input id="dm-pf" type="number" min="0.7" max="1" step="0.01" value="' + d.pf + '"></label>' +
+      '<label class="f"><span>' + tt('معامل التنوع بين الأنظمة', 'Diversity between systems') + '</span><input id="dm-div" type="number" min="0.5" max="1" step="0.05" value="' + d.diversity + '"></label>' +
+      '<label class="f"><span>' + tt('طول المغذي الرئيسي م', 'Main feeder length m') + '</span><input id="dm-len" type="number" min="1" step="5" value="' + d.lengthM + '"></label>' +
+      '<label class="f"><span>' + tt('الكود', 'Code') + '</span><select id="dm-code">' + ((window.SLD_CODES && window.SLD_CODES.CODES) ? window.SLD_CODES.CODES.map(function (x) { return '<option value="' + x.id + '"' + (d.code === x.id ? ' selected' : '') + '>' + esc(x.name || x.id) + '</option>'; }).join('') : '') + '</select></label>' +
+      '</div>' +
+      '<p class="sub">' + tt('المساحة بتتقرأ من الغرف المستخرجة من الرسمة (تبويب حصر) لو موجودة؛ أو أدخلها يدوي.', 'Area comes from the rooms extracted in the take-off tab when available; otherwise enter it.') + '</p>' +
+      '</div></div>' +
+      '<div class="card"><div class="card-head"><h2>' + tt('الحمل المتصل ومعاملات الطلب', 'Connected load and demand factors') + '</h2></div>' +
+      '<div class="card-body"><div class="tablewrap"><table class="res gtbl"><thead><tr><th>' + tt('النظام', 'System') + '</th><th>W/m²</th><th>' + tt('متصل kW', 'Conn kW') + '</th><th>DF</th><th>' + tt('طلب kW', 'Demand kW') + '</th><th>%</th></tr></thead><tbody>' + rowsHtml +
+      '<tr><td><b>' + tt('الإجمالي', 'Total') + '</b></td><td></td><td class="num"><b><span class="ltr">' + (c.connTot / 1000).toFixed(1) + '</span></b></td><td></td><td class="num"><b><span class="ltr">' + (c.demTot / 1000).toFixed(1) + '</span></b></td><td></td></tr>' +
+      '</tbody></table></div>' +
+      '<ul class="srcs">' + srcRows + '</ul></div></div>' +
+      '<div class="card"><div class="card-head"><h2>' + tt('الطلب الأقصى والتغذية', 'Maximum demand and supply') + '</h2></div><div class="card-body"><div class="qres">' +
+      '<div class="qres-row"><span>' + tt('الطلب الأقصى بعد التنوع', 'Max demand after diversity') + '</span><b><span class="ltr">' + (c.maxDemand / 1000).toFixed(1) + ' kW</span></b></div>' +
+      '<div class="qres-row"><span>' + tt('القدرة الظاهرة', 'Apparent power') + '</span><b><span class="ltr">' + c.kva.toFixed(1) + ' kVA</span></b></div>' +
+      '<div class="qres-row"><span>' + tt('التيار الكلي (3 فاز)', 'Total current (3-phase)') + '</span><b><span class="ltr">' + c.ib.toFixed(1) + ' A</span></b></div>' +
+      (res ? '<div class="qres-row"><span>' + tt('القاطع الرئيسي', 'Main breaker') + '</span><b><span class="ltr">' + res.breaker + ' A</span></b></div>' +
+        '<div class="qres-row"><span>' + tt('كابل المغذي الرئيسي', 'Main feeder cable') + '</span><b><span class="ltr">' + window.SLD_CALC.cableLabel(code, res.size, 3, res.breaker, d.insulation) + '</span></b></div>' +
+        '<div class="qres-row"><span>' + tt('هبوط الجهد', 'Voltage drop') + '</span><b><span class="ltr">' + res.vdPct.toFixed(2) + ' %</span></b></div>' : '') +
+      '<div class="qres-row"><span>' + tt('حجم المحول المقترح (+25%)', 'Transformer (+25%)') + '</span><b><span class="ltr">' + Math.ceil(tr) + ' kVA</span></b></div>' +
+      '<div class="qres-row"><span>' + tt('المولد المقترح (+15%)', 'Generator (+15%)') + '</span><b><span class="ltr">' + Math.ceil(gen) + ' kVA</span></b></div>' +
+      (roomsTr > 0 ? '<div class="sub">' + tt('التكييف محسوب من حساب الحمل الحراري: ', 'HVAC taken from cooling load: ') + '<span class="ltr">' + roomsTr.toFixed(1) + ' TR</span> ÷ COP 3.0</div>' : '') +
+      '</div></div></div>' +
+      '<p class="disclaimer">' + tt('تقدير مبدئي للتخطيط: معاملات الطلب والتنوع قيم ممارسة معتمدة على NEC 220؛ التصميم النهائي بلوحة أحمال مفصّلة لكل دائرة.', 'Preliminary estimate: demand and diversity factors follow NEC 220 practice; final design needs a circuit-by-circuit load schedule.') + '</p>';
+
+    function bind(id, fn) {
+      var el = host.querySelector('#' + id);
+      if (el) el.addEventListener('change', function () { fn(this.value); H.save(); H.rerender(); });
+    }
+    bind('dm-area', function (v) { d.area = parseFloat(v) || 0; });
+    bind('dm-pf', function (v) { d.pf = parseFloat(v) || 0.85; });
+    bind('dm-div', function (v) { d.diversity = parseFloat(v) || 1; });
+    bind('dm-len', function (v) { d.lengthM = parseFloat(v) || 30; });
+    bind('dm-code', function (v) { d.code = v; });
+
+    host.querySelectorAll('[data-wm2]').forEach(function (el) {
+      el.addEventListener('change', function () {
+        var k = this.getAttribute('data-wm2');
+        d.rows[k].wm2 = parseFloat(this.value) || 0; H.save(); H.rerender();
+      });
+    });
+    host.querySelectorAll('[data-df]').forEach(function (el) {
+      el.addEventListener('change', function () {
+        var k = this.getAttribute('data-df');
+        d.rows[k].df = Math.min(1, Math.max(0, parseFloat(this.value) || 0)); H.save(); H.rerender();
+      });
+    });
+    host.querySelectorAll('[data-on]').forEach(function (el) {
+      el.addEventListener('change', function () {
+        d.rows[this.getAttribute('data-on')].on = this.checked; H.save(); H.rerender();
+      });
+    });
+
+    var csv = host.querySelector('#dm-csv');
+    if (csv) csv.addEventListener('click', function () {
+      var out = ['System,W/m2,Connected kW,DF,Demand kW,Share %'];
+      c.rows.forEach(function (r) {
+        out.push([r.en, r.wm2.toFixed(0), (r.connected / 1000).toFixed(1), r.df, (r.demand / 1000).toFixed(1), (c.demTot ? (r.demand / c.demTot * 100).toFixed(0) : 0)].join(','));
+      });
+      out.push(['TOTAL', '', (c.connTot / 1000).toFixed(1), '', (c.demTot / 1000).toFixed(1), '100']);
+      out.push(['MAX DEMAND (diversity ' + d.diversity + ')', '', '', '', (c.maxDemand / 1000).toFixed(1), '']);
+      out.push(['kVA', '', '', '', c.kva.toFixed(1), '']);
+      out.push(['Current A', '', '', '', c.ib.toFixed(1), '']);
+      var blob = new Blob(['\ufeff' + out.join('\n')], { type: 'text/csv;charset=utf-8' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = 'load-estimate.csv'; a.click();
+    });
+
+    var pdf = host.querySelector('#dm-pdf');
+    if (pdf) pdf.addEventListener('click', function () {
+      var rows = c.rows.map(function (r) {
+        return '<tr><td>' + tt(r.ar, r.en) + '</td><td>' + Math.round(r.wm2) + '</td><td>' + (r.connected / 1000).toFixed(1) + '</td><td>' + r.df + '</td><td>' + (r.demand / 1000).toFixed(1) + '</td></tr>';
+      }).join('');
+      document.getElementById('printArea').innerHTML =
+        '<div class="p-head"><h1>' + tt('تقدير الأحمال', 'Load estimate') + '</h1></div>' +
+        '<table><thead><tr><th>System</th><th>W/m2</th><th>Conn kW</th><th>DF</th><th>Demand kW</th></tr></thead><tbody>' + rows +
+        '<tr><td><b>TOTAL</b></td><td></td><td>' + (c.connTot / 1000).toFixed(1) + '</td><td></td><td>' + (c.demTot / 1000).toFixed(1) + '</td></tr></tbody></table>' +
+        '<p style="font-size:9pt">Max demand ' + (c.maxDemand / 1000).toFixed(1) + ' kW | ' + c.kva.toFixed(1) + ' kVA | ' + c.ib.toFixed(1) + ' A' +
+        (res ? ' | Breaker ' + res.breaker + ' A | Cable ' + window.SLD_CALC.cableLabel(code, res.size, 3, res.breaker, d.insulation) : '') +
+        ' | Transformer ' + Math.ceil(tr) + ' kVA | Generator ' + Math.ceil(gen) + ' kVA</p>';
+      window.print();
+    });
+  }
+
+  root.SLD_DEMAND = { defaults: defaults, compute: compute, SYS: SYS, render: render };
+})(typeof window !== 'undefined' ? window : this);
 </script>
 <script>/* محتوى الدليل الإرشادي — عربي مصري، عملي، منفصل تمامًا عن الحسابات */
 (function (root) {
@@ -2714,6 +2889,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
       tabGuide: 'دليل',
       tabQuick: 'حاسبة سريعة',
       tabMech: 'ميكانيكا',
+      tabDemand: 'تقدير الأحمال',
       tabLowc: 'Low Current',
       tabUpload: 'من ملف',
       tabData: 'اللوحات',
@@ -2862,6 +3038,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
       tabGuide: 'Guide',
       tabQuick: 'Quick',
       tabMech: 'Mechanical',
+      tabDemand: 'Load estimate',
       tabLowc: 'Low Current',
       tabUpload: 'From file',
       tabData: 'Panels',
@@ -3112,7 +3289,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     document.getElementById('resetBtn').textContent = t('reset');
     document.getElementById('svgBtn').textContent = t('svg');
 
-    var topMap = { elec: 'tabElec', mech: 'tabMech', takeoff: 'tabTakeoff', codes: 'tabCodes', guide: 'tabGuide' };
+    var topMap = { elec: 'tabElec', mech: 'tabMech', demand: 'tabDemand', takeoff: 'tabTakeoff', codes: 'tabCodes', guide: 'tabGuide' };
     var tabs = document.querySelectorAll('.tabs:not(.subtabs) button');
     for (var i = 0; i < tabs.length; i++) {
       var k = tabs[i].getAttribute('data-tab');
@@ -3137,6 +3314,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     show('view-lowc', isElec && sub === 'lowc');
     show('view-boq', (isElec && sub === 'boq') || tab === 'takeoff');
     show('view-mech', tab === 'mech');
+    show('view-demand', tab === 'demand');
     show('view-upload', tab === 'takeoff');
     show('view-codes', tab === 'codes');
     show('view-guide', tab === 'guide');
@@ -3527,6 +3705,12 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
       [tt('قطر ماسورة التبريد', 'CHW pipe'), 'DN ' + w.dn, 'mm', tt('سرعة', 'velocity') + ' ' + m.chwVel + ' m/s'],
       [tt('الوحدة المقترحة', 'Suggested unit'), u[0].type, '', u[0].note]
     ]);
+  }
+
+  function renderDemand() {
+    var host = document.getElementById('demandHost');
+    if (!host || !window.SLD_DEMAND) return;
+    window.SLD_DEMAND.render(host, state, lang, { tt: tt, esc: esc, save: save, rerender: renderAll });
   }
 
   function renderMech() {
@@ -4464,6 +4648,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     renderStatic();
     renderQuick();
     renderMech();
+    renderDemand();
     renderUpload();
     renderLowc();
     renderCodes();
@@ -4479,6 +4664,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
       tab = b.getAttribute('data-tab');
       renderShell();
       if (tab === 'mech') renderMech();
+    if (tab === 'demand') renderDemand();
       if (tab === 'takeoff') { renderUpload(); renderBoq(); }
       if (tab === 'codes') renderCodes();
       if (tab === 'guide') renderGuide();
