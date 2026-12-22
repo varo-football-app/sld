@@ -412,6 +412,21 @@ table.res td .ltr { display: inline-block; }
 [hidden]{display:none!important;}
 .subtabs { position: sticky; top: 100px; z-index: 18; background: #f8fafc; }
 .subtabs button { font-size: 12px; padding: 6px 12px; }
+
+/* جداول الأدلة: تسمح بالالتفاف بدل التمرير الأفقي */
+table.res.gtbl { white-space: normal; font-size: 11px; }
+table.res.gtbl th, table.res.gtbl td { padding: 6px 6px; }
+table.res.gtbl th { font-size: 10px; }
+@media (max-width: 640px) {
+  table.res.gtbl { display: block; }
+  table.res.gtbl thead { display: none; }
+  table.res.gtbl tbody, table.res.gtbl tr { display: block; }
+  table.res.gtbl tr { border: 1px solid var(--line); border-radius: 10px; padding: 6px 9px; margin-bottom: 8px; background: #fff; }
+  table.res.gtbl td { display: block; border: 0; padding: 2px 0; white-space: normal; }
+  table.res.gtbl td[data-l]:before { content: attr(data-l) " — "; color: var(--muted); font-size: 9.5px; }
+  table.res.gtbl td:first-child { font-weight: 700; color: var(--ink); }
+  table.res.gtbl td:first-child:before { content: none; }
+}
 </style>
 </head>
 <body>
@@ -2968,9 +2983,9 @@ table.res td .ltr { display: inline-block; }
     };
     if (m.tab === 'chguide') {
       var G = window.SLD_GUIDE.chiller;
-      var tbl = '<div class="tablewrap"><table class="res"><thead><tr>' +
+      var tbl = '<div class="tablewrap"><table class="res gtbl"><thead><tr>' +
         G.table.head.map(function (h) { return '<th>' + esc(h) + '</th>'; }).join('') + '</tr></thead><tbody>' +
-        G.table.rows.map(function (r) { return '<tr>' + r.map(function (c) { return '<td>' + esc(c) + '</td>'; }).join('') + '</tr>'; }).join('') +
+        G.table.rows.map(function (r) { return '<tr>' + r.map(function (c, i) { return '<td data-l="' + esc(G.table.head[i] || '') + '">' + esc(c) + '</td>'; }).join('') + '</tr>'; }).join('') +
         '</tbody></table></div>';
       var secs = G.steps.map(function (st) {
         var v = (st.v || []).map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('');
@@ -4040,8 +4055,67 @@ table.res td .ltr { display: inline-block; }
     bindEvents();
   }
 
+
+  /* ---- عزل الأرقام والمدايات اتجاهياً (منع انعكاس الأرقام في سياق RTL) ---- */
+  var AR_DIGITS = { '٠':'0','١':'1','٢':'2','٣':'3','٤':'4','٥':'5','٦':'6','٧':'7','٨':'8','٩':'9','۰':'0','۱':'1','۲':'2','۳':'3','۴':'4','۵':'5','۶':'6','۷':'7','۸':'8','۹':'9' };
+  var UNIT_RE = '(?:kW\\/TR|kW\\/m2|kW\\/m²|W\\/m²|kWh|kW|TR|mm²|mm2|m\\/s|L\\/s|%|A|V|m)?';
+  var RANGE_RE = new RegExp('\\d[\\d.,]*(?:(?:\\s*[–—-]\\s*|\\s*×\\s*|\\s*\\+\\s*|\\s*\\/\\s*)\\d[\\d.,]*)+' + UNIT_RE, 'g');
+  var SKIP_TAGS = /^(SCRIPT|STYLE|TEXTAREA|INPUT|SELECT|OPTION|SVG)$/;
+
+  function polishNode(root) {
+    if (!root || !document.createTreeWalker) return;
+    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode: function (n) {
+        var p = n.parentNode;
+        if (!p || SKIP_TAGS.test(p.nodeName)) return NodeFilter.FILTER_REJECT;
+        if (p.nodeType === 1 && p.closest && p.closest('.ltr')) return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      }
+    });
+    var nodes = [], n;
+    while ((n = walker.nextNode())) nodes.push(n);
+    nodes.forEach(function (node) {
+      var txt = node.nodeValue || '';
+      var conv = txt.replace(/[٠-٩۰-۹]/g, function (d) { return AR_DIGITS[d] || d; });
+      var frag = document.createDocumentFragment(), last = 0, m, has = false;
+      RANGE_RE.lastIndex = 0;
+      while ((m = RANGE_RE.exec(conv))) {
+        has = true;
+        if (m.index > last) frag.appendChild(document.createTextNode(conv.slice(last, m.index)));
+        var sp = document.createElement('span');
+        sp.className = 'ltr';
+        sp.setAttribute('dir', 'ltr');
+        sp.textContent = m[0];
+        frag.appendChild(sp);
+        last = m.index + m[0].length;
+      }
+      if (!has) {
+        if (conv !== txt) node.nodeValue = conv;
+        return;
+      }
+      if (last < conv.length) frag.appendChild(document.createTextNode(conv.slice(last)));
+      if (node.parentNode) node.parentNode.replaceChild(frag, node);
+    });
+  }
+
+  var polishTimer = null, polishing = false;
+  function schedulePolish() {
+    if (polishing) return;
+    clearTimeout(polishTimer);
+    polishTimer = setTimeout(function () {
+      polishing = true;
+      try { polishNode(document.body); } catch (e) {}
+      setTimeout(function () { polishing = false; }, 30);
+    }, 50);
+  }
+  window.SLD_POLISH = schedulePolish;
+
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
+  if (document.body && window.MutationObserver) {
+    new MutationObserver(schedulePolish).observe(document.body, { childList: true, subtree: true, characterData: true });
+    schedulePolish();
+  }
 })();
 </script>
 </body>
