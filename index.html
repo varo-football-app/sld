@@ -1455,10 +1455,64 @@ table.res td .ltr { display: inline-block; }
     return { flowM3h: flowM3h, minutes: minutes, tankM3: tank, gpm: flowM3h * 4.403 };
   }
 
+
+  /* حمل الشيلر: قدرة كهربية + تصرف مياه + خزان + N+1 */
+  function chiller(o) {
+    var coolingKw = o.coolingKw || 0;
+    var cop = o.cop || 5;
+    var elecKw = cop > 0 ? coolingKw / cop : 0;
+    var dT = o.dT || 5.5;
+    var flowLs = dT > 0 ? coolingKw / (4.19 * dT) : 0;
+    var a = (flowLs / 1000) / (o.velocity || 1.5);
+    var d = Math.sqrt(4 * a / Math.PI) * 1000;
+    var dn = DN[DN.length - 1];
+    for (var i = 0; i < DN.length; i++) if (DN[i] >= d) { dn = DN[i]; break; }
+    var n = Math.max(1, o.n || 1);
+    var total = n + (o.spare ? 1 : 0);
+    return {
+      coolingKw: coolingKw,
+      coolingTr: coolingKw / TR_KW,
+      cop: cop,
+      elecKw: elecKw,
+      kwPerTr: coolingKw > 0 ? elecKw / (coolingKw / TR_KW) : 0,
+      flowLs: flowLs,
+      flowGpm: flowLs * 15.85,
+      flowM3h: flowLs * 3.6,
+      dn: dn,
+      pipeD: d,
+      bufferL: coolingKw * 10,
+      units: total,
+      eachTr: (coolingKw / TR_KW) / total,
+      eachKw: elecKw / total
+    };
+  }
+
+  /* تصرف الهوا: CFM = BTU/h ÷ (1.08 × ΔT) ; l/s = W ÷ (1.2 × ΔT) */
+  function airflow(o) {
+    var btuh = o.btuh || 0;
+    var dT = o.dT || 10;
+    var cfm = dT > 0 ? btuh / (1.08 * dT) : 0;
+    var ls = cfm * 0.4719;
+    var m3h = cfm * 1.699;
+    var area = (m3h / 3600) / (o.velocity || 4);
+    var dia = Math.sqrt(4 * area / Math.PI) * 1000;
+    var w = Math.sqrt(2 * area) * 1000;
+    var unitTr = o.unitTr || 2;
+    var units = Math.ceil((btuh / 12000) / unitTr);
+    var retArea = (m3h / 3600) / (o.retVelocity || 3);
+    return {
+      cfm: cfm, ls: ls, m3h: m3h, area: area, diameter: dia,
+      rectW: w, rectH: w / 2, units: units, unitTr: unitTr,
+      retArea: retArea, retDia: Math.sqrt(4 * retArea / Math.PI) * 1000,
+      tr: btuh / 12000
+    };
+  }
+
   var api = {
     TR_KW: TR_KW, LOAD_W_M2: LOAD_W_M2, HAZARD: HAZARD, FU: FU, DN: DN,
     coolingLoad: coolingLoad, ductSize: ductSize, chwPipe: chwPipe,
-    unitSuggestion: unitSuggestion, plumbing: plumbing, sprinklers: sprinklers, firePump: firePump
+    unitSuggestion: unitSuggestion, plumbing: plumbing, sprinklers: sprinklers, firePump: firePump,
+    chiller: chiller, airflow: airflow
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.SLD_MECH = api;
@@ -2397,7 +2451,9 @@ table.res td .ltr { display: inline-block; }
       tr: 10, dT: 5.5, chwVel: 1.5,
       fx: { wcFlush: 0, wcTank: 6, urinal: 2, lavatory: 6, sink: 3, shower: 4, floorDrain: 4 },
       hazard: 'ordinary1',
-      pumpFlow: 60, minutes: 60
+      pumpFlow: 60, minutes: 60,
+      chillerTr: 100, cop: 5, chwDT: 5.5, chwVel2: 1.5, nUnits: 2, spare: true,
+      airBTU: 120000, airDT: 10, supplyVel: 4, unitTr: 2, retVel: 3
     };
   }
 
@@ -2429,6 +2485,39 @@ table.res td .ltr { display: inline-block; }
         [tt('أقصى مسافة بين الرشاشات', 'Max spacing'), String(s.spacing), 'm', tt('حسب درجة الخطورة', 'per hazard class')],
         [tt('حجم خزان الحريق', 'Fire tank'), fp.tankM3.toFixed(1), 'm³', m.pumpFlow + ' m³/h × ' + m.minutes + ' min'],
         [tt('تصرف الطلمبة', 'Pump flow'), fp.gpm.toFixed(0), 'GPM', (m.pumpFlow) + ' m³/h']
+      ]);
+    }
+    if (m.tab === 'chiller') {
+      var ch = M.chiller({ coolingKw: m.chillerTr * M.TR_KW, cop: m.cop, dT: m.chwDT, velocity: m.chwVel2, n: m.nUnits, spare: m.spare });
+      var pf = 0.85;
+      var amps = ch.elecKw * 1000 / (Math.sqrt(3) * 400 * pf);
+      var dch = C.design({
+        code: curCode(), ib: amps, phases: 3, pf: pf, lengthM: 40,
+        insulation: state.settings.insulation, method: state.settings.method,
+        tempC: state.settings.tempC, groupCount: state.settings.groupCount,
+        groupArr: state.settings.groupArr, vdLimitPct: state.settings.vdBranch
+      });
+      return mechCards([
+        [tt('الحمل التبريدي', 'Cooling load'), ch.coolingKw.toFixed(0), 'kW', ch.coolingTr.toFixed(1) + ' TR'],
+        [tt('القدرة الكهربية', 'Electrical input'), ch.elecKw.toFixed(1), 'kW', 'COP ' + ch.cop + ' · ' + ch.kwPerTr.toFixed(2) + ' kW/TR'],
+        [tt('التيار (3 أطوار)', 'Current (3ph)'), amps.toFixed(1), 'A', '400V · pf 0.85'],
+        [tt('القاطع', 'Breaker'), String(dch.breaker), 'A', curCode().name],
+        [tt('كابل التغذية', 'Feed cable'), ltr(dch.cableShort), '', tt('على مسافة ٤٠ م', 'over 40 m') + ' · ' + dch.vdPct.toFixed(2) + '%'],
+        [tt('تصرف المياه المبردة', 'CHW flow'), ch.flowLs.toFixed(1), 'l/s', ch.flowGpm.toFixed(0) + ' GPM · ' + ch.flowM3h.toFixed(1) + ' m³/h · ΔT ' + m.chwDT + '°C'],
+        [tt('قطر ماسورة التبريد', 'CHW pipe'), 'DN ' + ch.dn, 'mm', tt('سرعة', 'velocity') + ' ' + m.chwVel2 + ' m/s'],
+        [tt('خزان التخزين (buffer)', 'Buffer tank'), (ch.bufferL / 1000).toFixed(2), 'm³', tt('١٠ لتر/ك.وات تبريد', '10 L per kW cooling')],
+        [tt('عدد الشيلرات', 'Chiller units'), String(ch.units), tt('وحدة', 'units'), (m.nUnits) + (m.spare ? ' + 1 احتياطي' : '') + ' · ' + ch.eachTr.toFixed(1) + ' TR / ' + ch.eachKw.toFixed(1) + ' kW']
+      ]);
+    }
+    if (m.tab === 'air') {
+      var af = M.airflow({ btuh: m.airBTU, dT: m.airDT, velocity: m.supplyVel, unitTr: m.unitTr, retVelocity: m.retVel });
+      return mechCards([
+        [tt('تصرف الهوا', 'Airflow'), af.cfm.toFixed(0), 'CFM', af.ls.toFixed(0) + ' l/s · ' + af.m3h.toFixed(0) + ' m³/h'],
+        [tt('مساحة مقطع الدكت', 'Duct area'), af.area.toFixed(2), 'm²', m.supplyVel + ' m/s'],
+        [tt('دكت دائري', 'Round duct'), af.diameter.toFixed(0), 'mm', tt('سرعة الهوا', 'velocity') + ' ' + m.supplyVel + ' m/s'],
+        [tt('دكت مستطيل (2:1)', 'Rect duct (2:1)'), af.rectW.toFixed(0) + '×' + af.rectH.toFixed(0), 'mm', tt('نفس المساحة', 'same area')],
+        [tt('دكت الرجوع', 'Return duct'), af.retDia.toFixed(0), 'mm', tt('سرعة أقل', 'lower velocity') + ' ' + m.retVel + ' m/s'],
+        [tt('عدد الوحدات', 'Unit count'), String(af.units), tt('وحدة', 'units'), m.unitTr + ' TR لكل وحدة · ' + af.tr.toFixed(1) + ' TR إجمالي']
       ]);
     }
     /* hvac */
@@ -2465,6 +2554,24 @@ table.res td .ltr { display: inline-block; }
         '<label class="f"><span>' + tt('حمل التشيلر TR', 'Chiller load TR') + '</span><input id="m-tr" type="number" min="1" step="1" value="' + m.tr + '"></label>' +
         '<label class="f"><span>' + tt('ΔT للمياه °C', 'CHW ΔT °C') + '</span><input id="m-dt" type="number" min="1" step="0.5" value="' + m.dT + '"></label>' +
         '<label class="f"><span>' + tt('سرعة المياه m/s', 'Water velocity m/s') + '</span><input id="m-chv" type="number" min="0.5" step="0.1" value="' + m.chwVel + '"></label>';
+    } else if (m.tab === 'chiller') {
+      fields =
+        '<label class="f"><span>' + tt('حمل الشيلر TR', 'Chiller load TR') + '</span><input id="m-ctr" type="number" min="1" step="5" value="' + m.chillerTr + '"></label>' +
+        '<label class="f"><span>' + tt('الكفاءة COP', 'COP') + '</span><select id="m-cop">' +
+        [[3, tt('مبردة بالهوا (3.0)', 'Air-cooled (3.0)')], [4.5, tt('مبردة بالمياه (4.5)', 'Water-cooled (4.5)')], [5, tt('مبردة بالمياه (5.0)', 'Water-cooled (5.0)')], [5.5, tt('مبردة بالمياه عالية (5.5)', 'Water-cooled high (5.5)')]].map(function (o) {
+          return '<option value="' + o[0] + '"' + (m.cop === o[0] ? ' selected' : '') + '>' + esc(o[1]) + '</option>';
+        }).join('') + '</select></label>' +
+        '<label class="f"><span>' + tt('ΔT المياه °C', 'CHW ΔT °C') + '</span><input id="m-cdt" type="number" min="3" max="10" step="0.5" value="' + m.chwDT + '"></label>' +
+        '<label class="f"><span>' + tt('سرعة المياه m/s', 'Water velocity m/s') + '</span><input id="m-cvel" type="number" min="0.5" max="3" step="0.1" value="' + m.chwVel2 + '"></label>' +
+        '<label class="f"><span>' + tt('عدد الشيلرات', 'Chiller units') + '</span><input id="m-n" type="number" min="1" max="8" step="1" value="' + m.nUnits + '"></label>' +
+        '<label class="f"><span>' + tt('احتياطي N+1', 'Standby N+1') + '</span><select id="m-spare"><option value="1"' + (m.spare ? ' selected' : '') + '>' + tt('نعم', 'Yes') + '</option><option value="0"' + (m.spare ? '' : ' selected') + '>' + tt('لا', 'No') + '</option></select></label>';
+    } else if (m.tab === 'air') {
+      fields =
+        '<label class="f"><span>' + tt('حمل التبريد BTU/h', 'Cooling load BTU/h') + '</span><input id="m-btu" type="number" min="1000" step="1000" value="' + m.airBTU + '"></label>' +
+        '<label class="f"><span>' + tt('ΔT الهوا °C', 'Air ΔT °C') + '</span><input id="m-adt" type="number" min="5" max="15" step="0.5" value="' + m.airDT + '"></label>' +
+        '<label class="f"><span>' + tt('سرعة الهوا supply m/s', 'Supply velocity m/s') + '</span><input id="m-svel" type="number" min="2" max="8" step="0.5" value="' + m.supplyVel + '"></label>' +
+        '<label class="f"><span>' + tt('سرعة الرجوع m/s', 'Return velocity m/s') + '</span><input id="m-rvel" type="number" min="1" max="6" step="0.5" value="' + m.retVel + '"></label>' +
+        '<label class="f"><span>' + tt('سعة الوحدة TR', 'Unit capacity TR') + '</span><input id="m-utr" type="number" min="0.5" step="0.5" value="' + m.unitTr + '"></label>';
     } else if (m.tab === 'plumb') {
       var names = { wcFlush: tt('صفاية ضغط', 'WC flush valve'), wcTank: tt('صفاية خزان', 'WC tank'), urinal: tt('مبولة', 'Urinal'), lavatory: tt('حوض', 'Lavatory'), sink: tt('حوض مطبخ', 'Sink'), shower: tt('دش', 'Shower'), floorDrain: tt('بلاعة', 'Floor drain') };
       Object.keys(names).forEach(function (k) {
@@ -2482,7 +2589,7 @@ table.res td .ltr { display: inline-block; }
     }
 
     var html = '' +
-      '<div class="chips">' + chip('hvac', tt('تكييف', 'HVAC')) + chip('plumb', tt('سباكة', 'Plumbing')) + chip('fire', tt('حريق', 'Fire fighting')) + '</div>' +
+      '<div class="chips">' + chip('hvac', tt('تكييف', 'HVAC')) + chip('chiller', tt('شيلر', 'Chiller')) + chip('air', tt('تصرف الهوا', 'Airflow')) + chip('plumb', tt('سباكة', 'Plumbing')) + chip('fire', tt('حريق', 'Fire fighting')) + '</div>' +
       '<div class="card"><div class="card-head"><h2>' + tt('حاسبات ميكانيكا (تقديرية)', 'Mechanical calculators (estimate)') + '</h2></div>' +
       '<div class="card-body"><div class="qgrid">' + fields + '</div></div></div>' +
       '<div id="mechRes">' + mechResults() + '</div>' +
@@ -2508,6 +2615,17 @@ table.res td .ltr { display: inline-block; }
         document.getElementById('mechRes').innerHTML = mechResults();
         save();
       });
+    } else if (m.tab === 'chiller') {
+      bindNum('m-ctr', 'chillerTr'); bindNum('m-cdt', 'chwDT'); bindNum('m-cvel', 'chwVel2'); bindNum('m-n', 'nUnits');
+      document.getElementById('m-cop').addEventListener('change', function () {
+        state.mech.cop = parseFloat(this.value); document.getElementById('mechRes').innerHTML = mechResults(); save();
+      });
+      document.getElementById('m-spare').addEventListener('change', function () {
+        state.mech.spare = this.value === '1'; document.getElementById('mechRes').innerHTML = mechResults(); save();
+      });
+    } else if (m.tab === 'air') {
+      bindNum('m-btu', 'airBTU'); bindNum('m-adt', 'airDT'); bindNum('m-svel', 'supplyVel');
+      bindNum('m-rvel', 'retVel'); bindNum('m-utr', 'unitTr');
     } else if (m.tab === 'plumb') {
       var els = document.querySelectorAll('#mechHost [data-fx]');
       for (var i = 0; i < els.length; i++) {
@@ -3424,12 +3542,14 @@ table.res td .ltr { display: inline-block; }
     var q = null;
     try { q = new URLSearchParams(location.search); } catch (e) { q = null; }
     if (q && q.get('tab')) tab = q.get('tab');
+    if (q && q.get('mech') && state.mech) state.mech.tab = q.get('mech');
     lang = (q && q.get('lang')) || state.lang || 'ar';
     state.lang = lang;
     if (!state.project) state.project = { name: '', rev: '0' };
     if (!state.quick) state.quick = { value: 30, unit: 'kW', phases: 3, voltage: 400, pf: 0.85, lengthM: 50, method: 'C', tempC: 40, groupCount: 1 };
     if (!state.boq) state.boq = { waste: 10, prices: {} };
-    if (!state.mech) state.mech = mechDefaults();
+    state.mech = Object.assign(mechDefaults(), state.mech || {});
+    state.quick = Object.assign(quickDefaults(), state.quick || {});
     if (!state.upload) state.upload = null;
     normalizeSettings();
     renderAll();
