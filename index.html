@@ -387,6 +387,27 @@ details.how div { font-size: 12px; line-height: 1.9; color: var(--ink-2); margin
 .qcard .qv { direction: ltr; text-align: start; unicode-bidi: isolate; }
 .qcard .qt { direction: ltr; text-align: start; unicode-bidi: isolate; }
 table.res td .ltr { display: inline-block; }
+
+/* ---------- card overflow safety ---------- */
+.qcard { min-height: 0; height: auto; overflow-wrap: anywhere; word-break: break-word; }
+.qcard .qv, .qcard .qk { overflow-wrap: anywhere; }
+.qcard .qt {
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
+  overflow: hidden; overflow-wrap: anywhere; word-break: break-word; max-width: 100%;
+}
+.qcard.open .qt { display: block; -webkit-line-clamp: unset; overflow: visible; }
+.qmore {
+  margin-top: 6px; background: none; border: 0; padding: 2px 0; cursor: pointer;
+  font-family: inherit; font-size: 10.5px; color: var(--brand-2); text-decoration: underline;
+}
+.qres { align-items: start; }
+.kpi { overflow-wrap: anywhere; }
+.kpi .v { white-space: normal; }
+@media (max-width: 640px) {
+  .qres { grid-template-columns: 1fr; }
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .qgrid { grid-template-columns: 1fr 1fr; }
+}
 </style>
 </head>
 <body>
@@ -1692,6 +1713,8 @@ table.res td .ltr { display: inline-block; }
       resCable: 'الكابل',
       resVd: 'هبوط الجهد',
       coresTxt: 'أوتار + أرضي',
+      details: 'تفاصيل',
+      less: 'إخفاء',
       tabBoq: 'الكميات',
       boqTitle: 'جدول الكميات والأسعار (BOQ)',
       boqItem: 'البند',
@@ -1831,6 +1854,8 @@ table.res td .ltr { display: inline-block; }
       resCable: 'Cable',
       resVd: 'Voltage drop',
       coresTxt: 'cores + earth',
+      details: 'Details',
+      less: 'Hide',
       tabBoq: 'Quantities',
       boqTitle: 'Bill of quantities (BOQ)',
       boqItem: 'Item',
@@ -2144,7 +2169,8 @@ table.res td .ltr { display: inline-block; }
       return '<div class="qcard' + (cls ? ' ' + cls : '') + '">' +
         '<div class="qk">' + esc(k) + '</div>' +
         '<div class="qv">' + v + (unit ? ' <small>' + esc(unit) + '</small>' : '') + '</div>' +
-        '<div class="qt">' + tr + '</div></div>';
+        '<div class="qt">' + tr + '</div>' +
+        '<button class="qmore" type="button">' + esc(t('details')) + '</button></div>';
     };
 
     return '<div class="qres">' +
@@ -2223,6 +2249,13 @@ table.res td .ltr { display: inline-block; }
     bind('q-method', 'method', false);
     bind('q-temp', 'tempC', true);
     bind('q-grp', 'groupCount', true);
+
+    document.getElementById('qres').addEventListener('click', function (e) {
+      var b = e.target.closest('.qmore');
+      if (!b) return;
+      b.parentNode.classList.toggle('open');
+      b.textContent = b.parentNode.classList.contains('open') ? t('less') : t('details');
+    });
 
     document.getElementById('q-ins').addEventListener('change', function () {
       state.settings.insulation = this.value;
