@@ -478,6 +478,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
   <button type="button" data-tab="elec" class="on"></button>
   <button type="button" data-tab="mech"></button>
   <button type="button" data-tab="demand"></button>
+  <button type="button" data-tab="boqtab"></button>
   <button type="button" data-tab="takeoff"></button>
   <button type="button" data-tab="codes"></button>
   <button type="button" data-tab="guide"></button>
@@ -536,6 +537,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
 
   <section id="view-mech" hidden><div id="mechHost"></div></section>
   <section id="view-demand" hidden><div id="demandHost"></div></section>
+  <section id="view-boqtab" hidden><div id="boqHost"></div></section>
 
   <section id="view-upload" hidden><div id="uploadHost"></div></section>
 
@@ -2455,6 +2457,231 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
 
   root.SLD_DEMAND = { defaults: defaults, compute: compute, SYS: SYS, DF: DF, render: render };
 })(typeof window !== 'undefined' ? window : this);
+
+/* BOQ حيّ: كل بند بيترصد من مصدره (الغرف/الأحمال/الكابلات/الدكت/الأجهزة) وبيتحدث لوحده مع أي تغيير */
+(function (root) {
+  function n(v, d) { var x = parseFloat(v); return isFinite(x) ? x : (d || 0); }
+  function ceil(v) { return Math.ceil(v - 1e-9); }
+
+  function roomsOf(state) { return (state.mech && state.mech.rooms) || []; }
+  function areaOf(state) {
+    var a = 0;
+    roomsOf(state).forEach(function (r) { a += n(r.L) * n(r.W); });
+    if (!a && state.demand) a = n(state.demand.area);
+    return a;
+  }
+
+  function build(state, computed) {
+    var rows = [];
+    var rooms = roomsOf(state);
+    var A = areaOf(state);
+    var waste = state.boq && state.boq.waste != null ? state.boq.waste : 10;
+    var W = 1 + waste / 100;
+    function add(sec, code, desc, unit, qty, src, est) {
+      if (!(qty > 0)) return;
+      rows.push({ sec: sec, code: code, desc: desc, unit: unit, qty: qty, src: src, est: !!est });
+    }
+
+    /* ---------- 1) كهرباء ---------- */
+    if (computed && computed.rows) {
+      add('E', 'MDB', 'لوحة رئيسية (MDB)', 'عدد', 1, 'من لوحة الأحمال: حمل كلي ' + (computed.total ? computed.total.kw.toFixed(1) : '—') + ' kW');
+      var panels = computed.rows.filter(function (r) { return r.type === 'panel'; });
+      if (panels.length > 1) add('E', 'DB', 'لوحات فرعية (DB)', 'عدد', panels.length - 1, 'عدد اللوحات الفرعية في الشجرة');
+      var br = {};
+      computed.rows.forEach(function (r) { if (r.breaker) br[r.breaker] = (br[r.breaker] || 0) + 1; });
+      Object.keys(br).sort(function (a, b) { return a - b; }).forEach(function (k) {
+        add('E', 'MCB-' + k, 'قاطع ' + k + ' A', 'عدد', br[k], 'من نتيجة كل حمل: القاطع المختار ' + k + ' A');
+      });
+      var cb = {};
+      computed.rows.forEach(function (r) { if (r.cable) cb[r.cable] = (cb[r.cable] || 0) + n(r.lengthM); });
+      Object.keys(cb).forEach(function (k) {
+        add('E', 'CBL-' + k, 'كابل ' + k, 'م.ط', ceil(cb[k] * W), 'مجموع أطوال الدوائر على نفس المقطع × (1 + ' + waste + '%)', true);
+      });
+      var totalLen = 0;
+      computed.rows.forEach(function (r) { totalLen += n(r.lengthM); });
+      if (totalLen) add('E', 'COND', 'مواسير/مسارات كابلات', 'م.ط', ceil(totalLen * 1.05), 'أطوال الكابلات × 1.05', true);
+    }
+
+    /* نقاط إنارة وبرايز من مساحة الغرف */
+    if (A > 0) {
+      add('E', 'LP', 'نقاط إنارة (لمبات + مفتاح)', 'عدد', ceil(A / 9), 'المساحة ÷ 9 م² لكل نقطة (تقديري)', true);
+      add('E', 'SK', 'نقاط برايز', 'عدد', Math.max(ceil(A / 12), rooms.length * 2), 'المساحة ÷ 12 م²، وبحد أدنى 2 لكل غرفة', true);
+      add('E', 'SW', 'لوحات مفاتيح (سويتشات)', 'عدد', rooms.length, 'لوحة لكل غرفة', true);
+    }
+
+    /* محول ومولد من تقدير الأحمال */
+    if (state.demand && root.SLD_DEMAND) {
+      try {
+        var roomsTr = (root.SLD_LOAD && rooms.length) ? root.SLD_LOAD.totals(rooms).tr : 0;
+        var d = root.SLD_DEMAND.compute(state.demand, roomsTr);
+        var tr = d.kva * 1.25, gen = d.kva * 1.15;
+        add('E', 'TX', 'محول ' + Math.ceil(tr) + ' kVA', 'عدد', 1, 'الطلب الأقصى ' + (d.maxDemand / 1000).toFixed(1) + ' kW ÷ pf + هامش 25%');
+        add('E', 'GEN', 'مولد ' + Math.ceil(gen) + ' kVA', 'عدد', 1, 'نفس الطلب الأقصى + هامش 15%');
+        if (d.rows) {
+          d.rows.forEach(function (r) {
+            if (r.key === 'light') add('E', 'LGT', 'وحدات إنارة (حسب ' + Math.round(r.wm2) + ' W/m²)', 'عدد', ceil(r.connected / 36), 'الحمل المتصل ÷ 36 W للوحدة (تقديري)', true);
+          });
+        }
+      } catch (e) {}
+    }
+
+    /* ---------- 2) ميكانيكا ---------- */
+    if (root.SLD_LOAD && rooms.length) {
+      var tot = root.SLD_LOAD.totals(rooms);
+      add('M', 'CH', 'تشيلر ' + Math.ceil(tot.tr) + ' TR', 'عدد', 1, 'إجمالي حساب الحمل الحراري ' + tot.tr.toFixed(1) + ' TR');
+      rooms.forEach(function (r) {
+        var c = root.SLD_LOAD.calcRoom(r);
+        add('M', 'FCU', 'وحدة تكييف — ' + (r.name || 'غرفة') + ' (' + c.tr.toFixed(1) + ' TR)', 'عدد', ceil(c.tr / 2.5), 'حمل الغرفة ÷ 2.5 TR للوحدة (تقديري)', true);
+        add('M', 'DIF', 'ديفيوزر — ' + (r.name || 'غرفة'), 'عدد', ceil(c.cfm / 400), 'تصرف الغرفة ÷ 400 CFM للديفيوزر', true);
+        add('M', 'DUCT', 'دكت صاج — ' + (r.name || 'غرفة'), 'م²', ceil(Math.sqrt(c.A) * 4 * 2.5), 'محيط تقريبي × 2.5 م طول (تقديري)', true);
+      });
+      add('M', 'CHWP', 'طلمبة مياه مبردة', 'عدد', Math.max(1, Math.ceil(tot.tr / 300)), 'طلمبة لكل 300 TR + احتياطي', true);
+      add('M', 'PIPE', 'مواسير مياه مبردة (CHW)', 'م.ط', ceil(tot.tr * 1.2), '1.2 م.ط لكل TR (تقديري)', true);
+      add('M', 'INS', 'عزل مواسير', 'م.ط', ceil(tot.tr * 1.2), 'بنفس طول مواسير المياه المبردة', true);
+    }
+
+    /* سباكة */
+    var fx = (state.mech && state.mech.fx) || {};
+    var fxNames = { wcFlush: 'صفاية ضغط', wcTank: 'صفاية خزان', urinal: 'مبولة', lavatory: 'حوض', sink: 'حوض مطبخ', shower: 'دش', floorDrain: 'بلاعة' };
+    Object.keys(fxNames).forEach(function (k) {
+      add('P', 'FX-' + k, fxNames[k], 'عدد', n(fx[k]), 'من جدول التجهيزات في تبويب السباكة');
+    });
+    var fxTotal = 0;
+    Object.keys(fx).forEach(function (k) { fxTotal += n(fx[k]); });
+    if (fxTotal) {
+      add('P', 'SUP', 'مواسير تغذية مياه', 'م.ط', ceil(fxTotal * 6), '6 م.ط لكل تجهيزة (تقديري)', true);
+      add('P', 'DRN', 'مواسير صرف', 'م.ط', ceil(fxTotal * 5), '5 م.ط لكل تجهيزة (تقديري)', true);
+    }
+
+    /* حريق */
+    if (state.mech && state.mech.hazard) {
+      var FA = n(state.mech.area) || A;
+      add('F', 'SMK', 'كاشف دخان', 'عدد', ceil(FA / 60), 'كاشف لكل 60 م² (كود الحريق — تقديري)', true);
+      add('F', 'SPK', 'رأس سبرنكلر', 'عدد', ceil(FA / 12), 'رأس لكل 12 م² (خطورة عادية)', true);
+      add('F', 'EXT', 'طفاية حريق', 'عدد', Math.max(1, ceil(FA / 200)), 'طفاية لكل 200 م²', true);
+    }
+
+    /* Low current */
+    var lc = state.lowc || {};
+    if (lc.cctv && n(lc.cctv.cameras)) {
+      add('L', 'CAM', 'كاميرا', 'عدد', n(lc.cctv.cameras), 'من تبويب الكاميرات');
+      add('L', 'NVR', 'مسجل NVR', 'عدد', 1, 'من عدد الكاميرات والتخزين');
+      add('L', 'POE', 'سويتش PoE', 'عدد', ceil(n(lc.cctv.cameras) / 24), 'كاميرا لكل 24 منفذ');
+    }
+    if (lc.access && n(lc.access.doors)) {
+      add('L', 'ACS', 'قارئ كارت/بصمة', 'عدد', n(lc.access.doors), 'من تبويب الأكسس: عدد الأبواب');
+    }
+    if (lc.data && n(lc.data.outlets)) {
+      add('L', 'DATA', 'نقطة بيانات', 'عدد', n(lc.data.outlets), 'من تبويب الداتا: عدد النقاط');
+    }
+
+    return { rows: rows, area: A, rooms: rooms.length, waste: waste };
+  }
+
+  function render(host, state, lang, H, computed) {
+    var tt = H.tt, esc = H.esc;
+    if (!state.boq) state.boq = { waste: 10, prices: {} };
+    if (!state.boq.prices) state.boq.prices = {};
+    var built = build(state, computed);
+    var rows = built.rows;
+
+    var secs = [
+      { id: 'E', ar: 'أعمال كهربائية', en: 'Electrical' },
+      { id: 'M', ar: 'أعمال ميكانيكية (تكييف)', en: 'Mechanical (HVAC)' },
+      { id: 'P', ar: 'أعمال سباكة', en: 'Plumbing' },
+      { id: 'F', ar: 'أعمال حريق', en: 'Fire fighting' },
+      { id: 'L', ar: 'أنظمة ضعيفة', en: 'Low current' }
+    ];
+
+    var grand = 0, priced = 0, unpriced = 0;
+    var body = '';
+    secs.forEach(function (s) {
+      var list = rows.filter(function (r) { return r.sec === s.id; });
+      if (!list.length) return;
+      var sub = 0;
+      body += '<tr class="panelrow"><td colspan="7">' + esc(tt(s.ar, s.en)) + '</td></tr>';
+      list.forEach(function (r) {
+        var p = state.boq.prices[r.code];
+        var tot = p != null ? p * r.qty : null;
+        if (tot != null) { sub += tot; grand += tot; priced++; } else unpriced++;
+        body += '<tr>' +
+          '<td data-l="' + tt('الكود', 'Code') + '"><span class="ltr">' + esc(r.code) + '</span></td>' +
+          '<td data-l="' + tt('البند', 'Item') + '" class="name">' + esc(r.desc) + (r.est ? ' <span class="pill">' + tt('تقديري', 'est.') + '</span>' : '') + '</td>' +
+          '<td data-l="' + tt('الوحدة', 'Unit') + '">' + esc(r.unit) + '</td>' +
+          '<td data-l="' + tt('الكمية', 'Qty') + '" class="num"><b><span class="ltr">' + (Math.round(r.qty * 100) / 100) + '</span></b></td>' +
+          '<td data-l="' + tt('المصدر', 'Source') + '" class="sub">' + esc(r.src) + '</td>' +
+          '<td data-l="' + tt('سعر الوحدة', 'Unit price') + '" class="num"><input class="rin num" type="number" min="0" step="1" data-price="' + esc(r.code) + '" value="' + (p != null ? p : '') + '" placeholder="—"></td>' +
+          '<td data-l="' + tt('الإجمالي', 'Total') + '" class="num"><span class="ltr">' + (tot != null ? tot.toLocaleString('en-US') : '—') + '</span></td>' +
+          '</tr>';
+      });
+      body += '<tr><td colspan="6" class="num"><b>' + tt('إجمالي', 'Subtotal') + ' ' + esc(tt(s.ar, s.en)) + '</b></td><td class="num"><b><span class="ltr">' + sub.toLocaleString('en-US') + '</span></b></td></tr>';
+    });
+
+    host.innerHTML =
+      '<div class="card"><div class="card-head"><h2>' + tt('BOQ حيّ — كل بند من مصدره', 'Live BOQ - every item from its source') + '</h2><div class="spacer"></div>' +
+      '<button class="btn" id="bq-csv" type="button">CSV</button> <button class="btn solid" id="bq-pdf" type="button">PDF</button></div>' +
+      '<div class="card-body"><div class="qgrid">' +
+      '<label class="f"><span>' + tt('نسبة الهالك %', 'Waste %') + '</span><input id="bq-waste" type="number" min="0" max="30" step="1" value="' + built.waste + '"></label>' +
+      '<label class="f"><span>' + tt('المساحة (من الغرف)', 'Area (from rooms)') + '</span><input type="text" value="' + built.area.toFixed(0) + '" disabled></label>' +
+      '<label class="f"><span>' + tt('عدد الغرف', 'Rooms') + '</span><input type="text" value="' + built.rooms + '" disabled></label>' +
+      '</div>' +
+      '<p class="sub">' + tt('الكميات محسوبة تلقائياً من: الغرف المستخرجة من الرسمة + حساب الحمل الحراري + لوحة الأحمال والكابلات + التجهيزات + أجهزة الأنظمة الضعيفة. غيّر أي مدخل في تبويبه والكمية هنا تتحدث لوحدها؛ أنت بتدخل سعر الوحدة بس.', 'Quantities are computed from the extracted rooms, cooling load, load schedule and cables, fixtures and low-current devices. Change an input anywhere and the quantity updates itself; you only enter unit prices.') + '</p></div></div>' +
+      '<div class="card"><div class="card-head"><h2>' + tt('البنود', 'Items') + ' (' + rows.length + ')</h2></div>' +
+      '<div class="card-body"><div class="tablewrap"><table class="res gtbl"><thead><tr>' +
+      '<th>' + tt('الكود', 'Code') + '</th><th>' + tt('البند', 'Item') + '</th><th>' + tt('الوحدة', 'Unit') + '</th><th>' + tt('الكمية', 'Qty') + '</th><th>' + tt('المصدر / المعادلة', 'Source / formula') + '</th><th>' + tt('سعر الوحدة', 'Unit price') + '</th><th>' + tt('الإجمالي', 'Total') + '</th>' +
+      '</tr></thead><tbody>' + body + '</tbody></table></div>' +
+      '<div class="qres" style="margin-top:10px">' +
+      '<div class="qres-row"><span>' + tt('الإجمالي المسعّر', 'Priced total') + '</span><b><span class="ltr">' + grand.toLocaleString('en-US') + '</span></b></div>' +
+      '<div class="qres-row"><span>' + tt('بنود بدون سعر', 'Items without price') + '</span><b><span class="ltr">' + unpriced + ' / ' + rows.length + '</span></b></div>' +
+      '</div></div></div>' +
+      '<p class="disclaimer">' + tt('الكميات التقديرية موسومة «تقديري» ومبنية على معادلات مكتوبة جنب كل بند. الأسعار من إدخالك — الأداة مش بتجيب أسعار سوق.', 'Estimated quantities are tagged "est." with the formula shown next to each item. Prices are yours to enter - the tool does not fetch market prices.') + '</p>';
+
+    var wasteEl = host.querySelector('#bq-waste');
+    if (wasteEl) wasteEl.addEventListener('change', function () {
+      state.boq.waste = Math.max(0, Math.min(30, parseFloat(this.value) || 0));
+      H.save(); H.rerender();
+    });
+    host.querySelectorAll('[data-price]').forEach(function (el) {
+      el.addEventListener('change', function () {
+        var k = this.getAttribute('data-price');
+        var v = parseFloat(this.value);
+        if (isFinite(v) && v >= 0) state.boq.prices[k] = v;
+        else delete state.boq.prices[k];
+        H.save(); H.rerender();
+      });
+    });
+
+    function csv() {
+      var out = ['Code,Item,Unit,Qty,Source,Unit price,Total'];
+      rows.forEach(function (r) {
+        var p = state.boq.prices[r.code];
+        out.push([r.code, '"' + r.desc.replace(/"/g, '""') + '"', r.unit, Math.round(r.qty * 100) / 100, '"' + r.src.replace(/"/g, '""') + '"', p != null ? p : '', p != null ? (p * r.qty).toFixed(2) : ''].join(','));
+      });
+      out.push(['TOTAL', '', '', '', '', '', grand.toFixed(2)].join(','));
+      var blob = new Blob(['\ufeff' + out.join('\n')], { type: 'text/csv;charset=utf-8' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = 'boq.csv'; a.click();
+    }
+    var csvBtn = host.querySelector('#bq-csv');
+    if (csvBtn) csvBtn.addEventListener('click', csv);
+
+    var pdfBtn = host.querySelector('#bq-pdf');
+    if (pdfBtn) pdfBtn.addEventListener('click', function () {
+      var trs = rows.map(function (r) {
+        var p = state.boq.prices[r.code];
+        return '<tr><td>' + r.code + '</td><td>' + r.desc + '</td><td>' + r.unit + '</td><td>' + Math.round(r.qty * 100) / 100 + '</td><td>' + (p != null ? p : '') + '</td><td>' + (p != null ? (p * r.qty).toFixed(0) : '') + '</td></tr>';
+      }).join('');
+      document.getElementById('printArea').innerHTML =
+        '<div class="p-head"><h1>' + tt('جدول كميات BOQ', 'Bill of quantities') + '</h1></div>' +
+        '<table><thead><tr><th>Code</th><th>Item</th><th>Unit</th><th>Qty</th><th>Rate</th><th>Amount</th></tr></thead><tbody>' + trs +
+        '<tr><td colspan="5"><b>TOTAL</b></td><td><b>' + grand.toFixed(0) + '</b></td></tr></tbody></table>' +
+        '<p style="font-size:9pt">Quantities derived from the drawing rooms, cooling load, load schedule and device counts. Estimated items tagged est.</p>';
+      window.print();
+    });
+  }
+
+  root.SLD_BOQ = { build: build, render: render };
+})(typeof window !== 'undefined' ? window : this);
 </script>
 <script>/* محتوى الدليل الإرشادي — عربي مصري، عملي، منفصل تمامًا عن الحسابات */
 (function (root) {
@@ -2966,6 +3193,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
       codeChanged: 'اتغير الكود — النتائج اتحدّثت',
       tabMech: 'ميكانيكا',
       tabDemand: 'تقدير الأحمال',
+      tabBoqMain: 'كميات BOQ',
       tabLowc: 'Low Current',
       tabUpload: 'من ملف',
       tabData: 'اللوحات',
@@ -3116,6 +3344,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
       codeChanged: 'Code changed - results updated',
       tabMech: 'Mechanical',
       tabDemand: 'Load estimate',
+      tabBoq: 'BOQ',
       tabLowc: 'Low Current',
       tabUpload: 'From file',
       tabData: 'Panels',
@@ -3373,7 +3602,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     document.getElementById('resetBtn').textContent = t('reset');
     document.getElementById('svgBtn').textContent = t('svg');
 
-    var topMap = { elec: 'tabElec', mech: 'tabMech', demand: 'tabDemand', takeoff: 'tabTakeoff', codes: 'tabCodes', guide: 'tabGuide' };
+    var topMap = { elec: 'tabElec', mech: 'tabMech', demand: 'tabDemand', boqtab: 'tabBoqMain', takeoff: 'tabTakeoff', codes: 'tabCodes', guide: 'tabGuide' };
     var tabs = document.querySelectorAll('.tabs:not(.subtabs) button');
     for (var i = 0; i < tabs.length; i++) {
       var k = tabs[i].getAttribute('data-tab');
@@ -3399,6 +3628,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     show('view-boq', (isElec && sub === 'boq') || tab === 'takeoff');
     show('view-mech', tab === 'mech');
     show('view-demand', tab === 'demand');
+    show('view-boqtab', tab === 'boqtab');
     show('view-upload', tab === 'takeoff');
     show('view-codes', tab === 'codes');
     show('view-guide', tab === 'guide');
@@ -3789,6 +4019,12 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
       [tt('قطر ماسورة التبريد', 'CHW pipe'), 'DN ' + w.dn, 'mm', tt('سرعة', 'velocity') + ' ' + m.chwVel + ' m/s'],
       [tt('الوحدة المقترحة', 'Suggested unit'), u[0].type, '', u[0].note]
     ]);
+  }
+
+  function renderBoqTab() {
+    var host = document.getElementById('boqHost');
+    if (!host || !window.SLD_BOQ) return;
+    window.SLD_BOQ.render(host, state, lang, { tt: tt, esc: esc, save: save, rerender: renderAll }, computed);
   }
 
   function renderDemand() {
@@ -4733,6 +4969,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     renderQuick();
     renderMech();
     renderDemand();
+    renderBoqTab();
     renderUpload();
     renderLowc();
     renderCodes();
@@ -4774,6 +5011,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
       renderShell();
       if (tab === 'mech') renderMech();
     if (tab === 'demand') renderDemand();
+    if (tab === 'boqtab') renderBoqTab();
       if (tab === 'takeoff') { renderUpload(); renderBoq(); }
       if (tab === 'codes') renderCodes();
       if (tab === 'guide') renderGuide();
