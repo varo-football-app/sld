@@ -1468,6 +1468,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     var lines = text.split(/\r\n|\r|\n/);
     var blocks = {};
     var texts = [];
+    var polys = [];
     var lineCount = 0, lineLen = 0;
     var section = null;
     var ent = null;         /* current entity */
@@ -1483,12 +1484,15 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
         /* close previous entity */
         if (ent) {
           if (ent.type === 'TEXT' || ent.type === 'MTEXT') {
-            if (ent.text) texts.push({ layer: ent.layer || '0', text: ent.text.trim() });
+            if (ent.text) texts.push({ layer: ent.layer || '0', text: ent.text.trim(), x: ent.x1 || 0, y: ent.y1 || 0 });
           } else if (ent.type === 'LINE') {
             var dx = (ent.x2 || 0) - (ent.x1 || 0), dy = (ent.y2 || 0) - (ent.y1 || 0);
             lineLen += Math.sqrt(dx * dx + dy * dy);
             lineCount++;
-          } else if (ent.type === 'LWPOLYLINE' && ent.pts && ent.pts.length > 1) {
+          } else if ((ent.type === 'LWPOLYLINE' || ent.type === 'POLYLINE') && ent.pts && ent.pts.length > 2) {
+            polys.push({ layer: ent.layer || '0', pts: ent.pts.slice(), closed: !!ent.closed });
+          }
+          if ((ent.type === 'LWPOLYLINE' || ent.type === 'POLYLINE') && ent.pts && ent.pts.length > 1) {
             for (var p = 1; p < ent.pts.length; p++) {
               var ax = ent.pts[p - 1][0], ay = ent.pts[p - 1][1];
               var bx = ent.pts[p][0], by = ent.pts[p][1];
@@ -1518,6 +1522,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
       else if (code === '3') { ent.text = (ent.text || '') + val; }
       else if (code === '10') { ent.x1 = parseFloat(v); ent.pts.push([parseFloat(v), 0]); }
       else if (code === '20') { ent.y1 = parseFloat(v); if (ent.pts.length) ent.pts[ent.pts.length - 1][1] = parseFloat(v); }
+      else if (code === '70' && ent && (ent.type === 'LWPOLYLINE' || ent.type === 'POLYLINE')) { ent.closed = (parseInt(v, 10) & 1) === 1; }
       else if (code === '11') { ent.x2 = parseFloat(v); }
       else if (code === '21') { ent.y2 = parseFloat(v); }
       lastCode = code;
@@ -1540,13 +1545,80 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     return {
       blocks: blocks,
       texts: texts,
+      polys: polys,
+      rooms: extractRooms(polys, texts),
       lineCount: lineCount,
       lineLen: lineLen,
       blockTotal: Object.keys(blocks).reduce(function (a, k) { return a + blocks[k]; }, 0)
     };
   }
 
-  var api = { parse: parse };
+
+  function polyArea(pts) {
+    var a = 0;
+    for (var i = 0; i < pts.length; i++) {
+      var j = (i + 1) % pts.length;
+      a += pts[i][0] * pts[j][1] - pts[j][0] * pts[i][1];
+    }
+    return Math.abs(a / 2);
+  }
+  function polyPerim(pts) {
+    var p = 0;
+    for (var i = 0; i < pts.length; i++) {
+      var j = (i + 1) % pts.length;
+      var dx = pts[j][0] - pts[i][0], dy = pts[j][1] - pts[i][1];
+      p += Math.sqrt(dx * dx + dy * dy);
+    }
+    return p;
+  }
+  function inPoly(pt, pts) {
+    var x = pt[0], y = pt[1], inside = false;
+    for (var i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      var xi = pts[i][0], yi = pts[i][1], xj = pts[j][0], yj = pts[j][1];
+      if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) inside = !inside;
+    }
+    return inside;
+  }
+  function centroid(pts) {
+    var x = 0, y = 0;
+    for (var i = 0; i < pts.length; i++) { x += pts[i][0]; y += pts[i][1]; }
+    return [x / pts.length, y / pts.length];
+  }
+
+  /* استخراج الغرف: polylines مغلقة + النص اللي جواها كاسم */
+  function extractRooms(polys, texts, opts) {
+    opts = opts || {};
+    var minArea = opts.minArea || 1.5;
+    var maxX = 0, maxY = 0;
+    polys.forEach(function (p) { p.pts.forEach(function (q) { if (Math.abs(q[0]) > maxX) maxX = Math.abs(q[0]); if (Math.abs(q[1]) > maxY) maxY = Math.abs(q[1]); }); });
+    var scale = (maxX > 2000 || maxY > 2000) ? 0.001 : 1;   /* mm → m */
+    var out = [];
+    polys.forEach(function (p) {
+      var pts = p.pts;
+      if (pts.length > 3) {
+        var f = pts[0], l = pts[pts.length - 1];
+        var d = Math.sqrt((f[0] - l[0]) * (f[0] - l[0]) + (f[1] - l[1]) * (f[1] - l[1]));
+        if (d < 1e-6) pts = pts.slice(0, pts.length - 1);
+      }
+      if (pts.length < 3) return;
+      var area = polyArea(pts) * scale * scale;
+      if (area < minArea) return;
+      var per = polyPerim(pts) * scale;
+      var name = '';
+      var best = 1e9;
+      texts.forEach(function (t) {
+        if (!inPoly([t.x, t.y], pts)) return;
+        var len = (t.text || '').length;
+        if (len && len < best) { best = len; name = t.text; }
+      });
+      var c = centroid(pts);
+      out.push({ name: name || '', area: area, perimeter: per, layer: p.layer, cx: c[0] * scale, cy: c[1] * scale, points: pts.length });
+    });
+    out.sort(function (a, b) { return b.area - a.area; });
+    return out;
+  }
+
+  var api = { parse: parse, extractRooms: extractRooms, polyArea: polyArea, polyPerim: polyPerim };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.SLD_DXF = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
@@ -3265,7 +3337,23 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     var texts = u.texts.slice(0, 60).map(function (t, i) {
       return '<tr><td class="num">' + (i + 1) + '</td><td>' + esc(t.layer) + '</td><td class="name">' + esc(t.text) + '</td></tr>';
     }).join('');
-    host.innerHTML =
+    var rooms = u.rooms || [];
+    var roomsCard = '';
+    if (rooms.length) {
+      var rrows = rooms.map(function (r, i) {
+        return '<tr><td class="num">' + (i + 1) + '</td>' +
+          '<td><input class="rin" data-ri="' + i + '" type="text" value="' + esc(r.name || '') + '" placeholder="' + tt('اسم الغرفة', 'Room name') + '"></td>' +
+          '<td data-l="' + tt('المساحة م²', 'Area m2') + '" class="num"><span class="ltr">' + r.area.toFixed(2) + '</span></td>' +
+          '<td data-l="' + tt('المحيط م', 'Perimeter m') + '" class="num"><span class="ltr">' + r.perimeter.toFixed(2) + '</span></td>' +
+          '<td data-l="' + tt('الطبقة', 'Layer') + '">' + esc(r.layer) + '</td></tr>';
+      }).join('');
+      roomsCard = '<div class="card"><div class="card-head"><h2>' + tt('الغرف المستخرجة من الرسمة', 'Rooms extracted from the drawing') + '</h2><div class="spacer"></div>' +
+        '<button class="btn solid" id="upToLoad" type="button">' + tt('استخدم في حساب الحمل', 'Use in cooling load') + '</button></div>' +
+        '<div class="card-body"><div class="tablewrap"><table class="res gtbl"><thead><tr><th>#</th><th>' + tt('الغرفة', 'Room') + '</th><th>' + tt('المساحة م²', 'Area m²') + '</th><th>' + tt('المحيط م', 'Perimeter m') + '</th><th>' + tt('الطبقة', 'Layer') + '</th></tr></thead><tbody>' + rrows + '</tbody></table></div>' +
+        '<p class="sub">' + tt('الغرف = polylines مغلقة (LWPOLYLINE) مساحتها أكبر من 1.5 م²، والاسم = أقصر نص جوه الحد. راجع الأسماء والمساحات قبل الاستخدام.', 'Rooms = closed LWPOLYLINEs over 1.5 m2; name = shortest text inside the outline. Review names and areas before use.') + '</p></div></div>';
+    }
+
+    host.innerHTML = roomsCard +
       '<div class="qres">' +
       '<div class="qcard"><div class="qk">' + tt('عدد الرموز (بلوكات)', 'Symbols (block inserts)') + '</div><div class="qv">' + u.blockTotal + '</div><div class="qt">' + Object.keys(u.blocks).length + tt(' نوع بلوك', ' block types') + '</div></div>' +
       '<div class="qcard"><div class="qk">' + tt('عدد النصوص', 'Text items') + '</div><div class="qv">' + u.texts.length + '</div><div class="qt">' + tt('على كل الطبقات', 'all layers') + '</div></div>' +
@@ -3277,6 +3365,23 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
       '<div class="card"><div class="card-head"><h2>' + tt('النصوص', 'Texts') + '</h2></div>' +
       '<div class="tablewrap"><table class="res"><thead><tr><th>#</th><th>' + tt('الطبقة', 'Layer') + '</th><th>' + tt('النص', 'Text') + '</th></tr></thead><tbody>' + (texts || '<tr><td colspan="3">—</td></tr>') + '</tbody></table></div></div>' +
       '<p class="disclaimer">' + tt('العدّ من البلوكات مباشر من الـ DXF (مش تخمين). راجع الأسماء قبل ما تحوّلها لحصر نهائي.', 'Counts come straight from the DXF block inserts. Review the names before turning them into a final take-off.') + '</p>';
+
+    var toLoad = document.getElementById('upToLoad');
+    if (toLoad) toLoad.addEventListener('click', function () {
+      if (!state.mech.rooms) state.mech.rooms = [];
+      (u.rooms || []).forEach(function (r, i) {
+        var el = document.querySelector('[data-ri="' + i + '"]');
+        var nm = el && el.value ? el.value : (r.name || (tt('غرفة', 'Room') + ' ' + (i + 1)));
+        var d = window.SLD_LOAD ? window.SLD_LOAD.defaults() : { L: 5, W: 5, H: 2.8 };
+        d.name = nm;
+        d.L = Math.round(Math.sqrt(r.area * 1.4) * 10) / 10;
+        d.W = Math.round((r.area / d.L) * 10) / 10;
+        state.mech.rooms.push(d);
+      });
+      state.mech.tab = 'load';
+      state.tab = 'mech';
+      save(); renderAll();
+    });
 
     document.getElementById('upCsv').addEventListener('click', function () {
       function q(v) { return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; }
