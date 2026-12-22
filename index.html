@@ -2490,6 +2490,10 @@ table.res td .ltr { display: inline-block; }
     var H = TOP + cursor + BOT;
 
     var o = [];
+    var late = [];
+    function txtLate(x, y, str, cls) {
+      late.push('<text x="' + x + '" y="' + y + '" class="' + cls + '" text-anchor="middle">' + esc(str) + '</text>');
+    }
     function line(x1, y1, x2, y2, cls, extra) {
       o.push('<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '" class="' + cls + '"' + (extra || '') + '/>');
     }
@@ -2517,7 +2521,7 @@ table.res td .ltr { display: inline-block; }
       if (labelLen !== 0) {
         var mid = (bxp + cx) / 2;
         var lbl = (res.cableShort || '') + ' · ' + num(res.lengthM, 0) + ' m · ' + num(res.cumPct, 2) + '%';
-        txt(mid, cy + 17, lbl, warn ? 'lblw' : 'lbl2');
+        txtLate(mid, cy + 17, lbl, warn ? 'lblw' : 'lbl2');
       }
     }
 
@@ -2585,6 +2589,9 @@ table.res td .ltr { display: inline-block; }
           ' · ' + num(res.ib, 1) + 'A · ' + res.cableShort, 'lbl2');
       }
     });
+
+    /* cable labels on top of the boxes so nothing is hidden */
+    o.push(late.join(''));
 
     /* title block */
     var ty = H - BOT + 22;
