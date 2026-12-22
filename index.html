@@ -2452,7 +2452,7 @@ table.res td .ltr { display: inline-block; }
       fx: { wcFlush: 0, wcTank: 6, urinal: 2, lavatory: 6, sink: 3, shower: 4, floorDrain: 4 },
       hazard: 'ordinary1',
       pumpFlow: 60, minutes: 60,
-      chillerTr: 100, cop: 5, chwDT: 5.5, chwVel2: 1.5, nUnits: 2, spare: true,
+      chillerTr: 100, cop: 5, chwDT: 5.5, chwVel2: 1.5, nUnits: 2, spare: true, chLength: 50,
       airBTU: 120000, airDT: 10, supplyVel: 4, unitTr: 2, retVel: 3
     };
   }
@@ -2492,7 +2492,7 @@ table.res td .ltr { display: inline-block; }
       var pf = 0.85;
       var amps = ch.elecKw * 1000 / (Math.sqrt(3) * 400 * pf);
       var dch = C.design({
-        code: curCode(), ib: amps, phases: 3, pf: pf, lengthM: 40,
+        code: curCode(), ib: amps, phases: 3, pf: pf, lengthM: m.chLength || 50,
         insulation: state.settings.insulation, method: state.settings.method,
         tempC: state.settings.tempC, groupCount: state.settings.groupCount,
         groupArr: state.settings.groupArr, vdLimitPct: state.settings.vdBranch
@@ -2502,7 +2502,7 @@ table.res td .ltr { display: inline-block; }
         [tt('القدرة الكهربية', 'Electrical input'), ch.elecKw.toFixed(1), 'kW', 'COP ' + ch.cop + ' · ' + ch.kwPerTr.toFixed(2) + ' kW/TR'],
         [tt('التيار (3 أطوار)', 'Current (3ph)'), amps.toFixed(1), 'A', '400V · pf 0.85'],
         [tt('القاطع', 'Breaker'), String(dch.breaker), 'A', curCode().name],
-        [tt('كابل التغذية', 'Feed cable'), ltr(dch.cableShort), '', tt('على مسافة ٤٠ م', 'over 40 m') + ' · ' + dch.vdPct.toFixed(2) + '%'],
+        [tt('كابل التغذية', 'Feed cable'), ltr(dch.cableShort), '', tt('هبوط', 'VD') + ' ' + dch.vdPct.toFixed(2) + '% · ' + (m.chLength || 50) + ' ' + tt('م', 'm') + ' · In ' + dch.breaker + 'A'],
         [tt('تصرف المياه المبردة', 'CHW flow'), ch.flowLs.toFixed(1), 'l/s', ch.flowGpm.toFixed(0) + ' GPM · ' + ch.flowM3h.toFixed(1) + ' m³/h · ΔT ' + m.chwDT + '°C'],
         [tt('قطر ماسورة التبريد', 'CHW pipe'), 'DN ' + ch.dn, 'mm', tt('سرعة', 'velocity') + ' ' + m.chwVel2 + ' m/s'],
         [tt('خزان التخزين (buffer)', 'Buffer tank'), (ch.bufferL / 1000).toFixed(2), 'm³', tt('١٠ لتر/ك.وات تبريد', '10 L per kW cooling')],
@@ -2564,6 +2564,7 @@ table.res td .ltr { display: inline-block; }
         '<label class="f"><span>' + tt('ΔT المياه °C', 'CHW ΔT °C') + '</span><input id="m-cdt" type="number" min="3" max="10" step="0.5" value="' + m.chwDT + '"></label>' +
         '<label class="f"><span>' + tt('سرعة المياه m/s', 'Water velocity m/s') + '</span><input id="m-cvel" type="number" min="0.5" max="3" step="0.1" value="' + m.chwVel2 + '"></label>' +
         '<label class="f"><span>' + tt('عدد الشيلرات', 'Chiller units') + '</span><input id="m-n" type="number" min="1" max="8" step="1" value="' + m.nUnits + '"></label>' +
+        '<label class="f"><span>' + tt('طول كابل التغذية (م)', 'Feed cable length (m)') + '</span><input id="m-clen" type="number" min="1" step="5" value="' + (m.chLength || 50) + '"></label>' +
         '<label class="f"><span>' + tt('احتياطي N+1', 'Standby N+1') + '</span><select id="m-spare"><option value="1"' + (m.spare ? ' selected' : '') + '>' + tt('نعم', 'Yes') + '</option><option value="0"' + (m.spare ? '' : ' selected') + '>' + tt('لا', 'No') + '</option></select></label>';
     } else if (m.tab === 'air') {
       fields =
@@ -2616,7 +2617,7 @@ table.res td .ltr { display: inline-block; }
         save();
       });
     } else if (m.tab === 'chiller') {
-      bindNum('m-ctr', 'chillerTr'); bindNum('m-cdt', 'chwDT'); bindNum('m-cvel', 'chwVel2'); bindNum('m-n', 'nUnits');
+      bindNum('m-ctr', 'chillerTr'); bindNum('m-cdt', 'chwDT'); bindNum('m-cvel', 'chwVel2'); bindNum('m-n', 'nUnits'); bindNum('m-clen', 'chLength');
       document.getElementById('m-cop').addEventListener('change', function () {
         state.mech.cop = parseFloat(this.value); document.getElementById('mechRes').innerHTML = mechResults(); save();
       });
