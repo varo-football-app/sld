@@ -2218,31 +2218,90 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     { key: 'lowc', ar: 'أنظمة ضعيفة', en: 'Low current', wm2: 2, df: 1.0, src: 'ممارسة 1–3 W/m² (إنذار/كاميرات/داتا)', srcEn: '1-3 W/m² practice (fire/CCTV/data)' }
   ];
 
+
+  var UNAV = 'الجدول الأصلي غير متاح — راجع الطبعة الوطنية';
+  var UNAV_EN = 'Original table not available - check the national edition';
+  function R(wm2, df, ref, refEn, status) { return { wm2: wm2, df: df, ref: ref, refEn: refEn, status: status }; }
+
+  var DF = {
+    nec: { name: 'NEC — NFPA 70 (2023)', div: 0.9, divRef: 'IEEE 141 (Red Book) — التنوع', divRefEn: 'IEEE 141 (Red Book) - diversity', divStatus: 'partial', rows: {
+      light: R(15, 1.0, 'NEC 220.42 — إنارة مستمرة 100%', 'NEC 220.42 - continuous lighting 100%', 'verified'),
+      power: R(20, 0.5, 'NEC 220.44 — أول 10 kVA 100% والباقي 50%', 'NEC 220.44 - first 10 kVA 100%, rest 50%', 'verified'),
+      ac: R(45, 1.0, 'NEC 440.33 — أكبر محرك 125%', 'NEC 440.33 - largest motor 125%', 'verified'),
+      mech: R(5, 1.0, 'NEC 430.24 / 220.50 — محركات', 'NEC 430.24 / 220.50 - motors', 'verified'),
+      lowc: R(2, 1.0, 'NEC 760 / 725 — دوائر مستمرة', 'NEC 760 / 725 - continuous', 'partial') } },
+    iec: { name: 'IEC 60364', div: 0.9, divRef: UNAV, divRefEn: UNAV_EN, divStatus: 'unavailable', rows: {
+      light: R(15, 1.0, 'IEC 60364-3 — تصنيف الأحمال (المعاملات في الملاحق الوطنية)', 'IEC 60364-3 - load classification (factors in national annexes)', 'unavailable'),
+      power: R(20, 0.5, UNAV, UNAV_EN, 'unavailable'),
+      ac: R(45, 0.9, UNAV, UNAV_EN, 'unavailable'),
+      mech: R(5, 0.8, UNAV, UNAV_EN, 'unavailable'),
+      lowc: R(2, 1.0, UNAV, UNAV_EN, 'unavailable') } },
+    ecp: { name: 'ECP 306 (مصر)', div: 0.9, divRef: UNAV, divRefEn: UNAV_EN, divStatus: 'unavailable', rows: {
+      light: R(15, 1.0, UNAV, UNAV_EN, 'unavailable'), power: R(20, 0.5, UNAV, UNAV_EN, 'unavailable'),
+      ac: R(45, 0.9, UNAV, UNAV_EN, 'unavailable'), mech: R(5, 0.8, UNAV, UNAV_EN, 'unavailable'),
+      lowc: R(2, 1.0, UNAV, UNAV_EN, 'unavailable') } },
+    sbc: { name: 'SBC 401 (السعودية)', div: 0.9, divRef: UNAV, divRefEn: UNAV_EN, divStatus: 'unavailable', rows: {
+      light: R(15, 1.0, UNAV, UNAV_EN, 'unavailable'), power: R(20, 0.5, UNAV, UNAV_EN, 'unavailable'),
+      ac: R(45, 1.0, UNAV, UNAV_EN, 'unavailable'), mech: R(5, 0.8, UNAV, UNAV_EN, 'unavailable'),
+      lowc: R(2, 1.0, UNAV, UNAV_EN, 'unavailable') } },
+    bs: { name: 'BS 7671 (IET)', div: 0.9, divRef: UNAV, divRefEn: UNAV_EN, divStatus: 'unavailable', rows: {
+      light: R(15, 1.0, 'IET On-Site Guide — جدول التنوع (ممارسة)', 'IET On-Site Guide - diversity table (practice)', 'partial'),
+      power: R(20, 0.5, 'IET On-Site Guide — تنوع المقابس', 'IET On-Site Guide - socket diversity', 'partial'),
+      ac: R(45, 0.9, UNAV, UNAV_EN, 'unavailable'), mech: R(5, 0.8, UNAV, UNAV_EN, 'unavailable'),
+      lowc: R(2, 1.0, UNAV, UNAV_EN, 'unavailable') } },
+    cec: { name: 'CEC (كندا)', div: 0.9, divRef: UNAV, divRefEn: UNAV_EN, divStatus: 'unavailable', rows: {
+      light: R(15, 1.0, 'CEC Section 8 — تحقق جزئي', 'CEC Section 8 - partly verified', 'partial'),
+      power: R(20, 0.5, 'CEC Section 8 — تحقق جزئي', 'CEC Section 8 - partly verified', 'partial'),
+      ac: R(45, 1.0, UNAV, UNAV_EN, 'unavailable'), mech: R(5, 0.8, UNAV, UNAV_EN, 'unavailable'),
+      lowc: R(2, 1.0, UNAV, UNAV_EN, 'unavailable') } },
+    asnzs: { name: 'AS/NZS 3000', div: 0.9, divRef: UNAV, divRefEn: UNAV_EN, divStatus: 'unavailable', rows: {
+      light: R(15, 1.0, 'AS/NZS 3000 Clause 2.2 + Appendix C', 'AS/NZS 3000 Clause 2.2 + Appendix C', 'partial'),
+      power: R(20, 0.5, 'AS/NZS 3000 Appendix C — تنوع', 'AS/NZS 3000 Appendix C - diversity', 'partial'),
+      ac: R(45, 0.9, UNAV, UNAV_EN, 'unavailable'), mech: R(5, 0.8, UNAV, UNAV_EN, 'unavailable'),
+      lowc: R(2, 1.0, UNAV, UNAV_EN, 'unavailable') } },
+    vde: { name: 'VDE 0100 (ألمانيا)', div: 0.9, divRef: UNAV, divRefEn: UNAV_EN, divStatus: 'unavailable', rows: {
+      light: R(15, 1.0, UNAV, UNAV_EN, 'unavailable'), power: R(20, 0.5, UNAV, UNAV_EN, 'unavailable'),
+      ac: R(45, 0.9, UNAV, UNAV_EN, 'unavailable'), mech: R(5, 0.8, UNAV, UNAV_EN, 'unavailable'),
+      lowc: R(2, 1.0, UNAV, UNAV_EN, 'unavailable') } },
+    nf: { name: 'NF C 15-100 (فرنسا)', div: 0.9, divRef: UNAV, divRefEn: UNAV_EN, divStatus: 'unavailable', rows: {
+      light: R(15, 1.0, UNAV, UNAV_EN, 'unavailable'), power: R(20, 0.5, UNAV, UNAV_EN, 'unavailable'),
+      ac: R(45, 0.9, UNAV, UNAV_EN, 'unavailable'), mech: R(5, 0.8, UNAV, UNAV_EN, 'unavailable'),
+      lowc: R(2, 1.0, UNAV, UNAV_EN, 'unavailable') } },
+    is: { name: 'IS 732 (الهند)', div: 0.9, divRef: UNAV, divRefEn: UNAV_EN, divStatus: 'unavailable', rows: {
+      light: R(15, 1.0, UNAV, UNAV_EN, 'unavailable'), power: R(20, 0.5, UNAV, UNAV_EN, 'unavailable'),
+      ac: R(45, 0.9, UNAV, UNAV_EN, 'unavailable'), mech: R(5, 0.8, UNAV, UNAV_EN, 'unavailable'),
+      lowc: R(2, 1.0, UNAV, UNAV_EN, 'unavailable') } }
+  };
+
   function defaults() {
-    var o = { area: 0, pf: 0.85, diversity: 0.9, lengthM: 30, voltage: 400, code: 'iec', insulation: 'pvc', method: 'C', tempC: 40, rows: {} };
+    var o = { autoFactors: true, area: 0, pf: 0.85, diversity: 0.9, lengthM: 30, voltage: 400, code: 'iec', insulation: 'pvc', method: 'C', tempC: 40, rows: {} };
     SYS.forEach(function (s) { o.rows[s.key] = { wm2: s.wm2, df: s.df, on: true }; });
     return o;
   }
 
   function compute(d, roomsTr) {
     var area = d.area || 0;
+    var cf = DF[d.code] || DF.iec;
     var rows = SYS.map(function (s) {
       var r = d.rows[s.key] || { wm2: s.wm2, df: s.df, on: true };
-      var wm2 = r.wm2;
+      var base = cf.rows[s.key] || { wm2: s.wm2, df: s.df, ref: s.src, refEn: s.srcEn, status: 'unavailable' };
+      var wm2 = d.autoFactors ? base.wm2 : r.wm2;
       if (s.key === 'ac' && roomsTr > 0) {
         var kwElec = (roomsTr * 3.517) / 3.0;      /* COP 3.0 افتراضي للتبريد بالهوا */
         wm2 = area > 0 ? (kwElec * 1000) / area : wm2;
       }
       var connected = area * wm2;
-      var demand = connected * (r.df == null ? s.df : r.df);
-      return { key: s.key, ar: s.ar, en: s.en, src: s.src, srcEn: s.srcEn, wm2: wm2, df: (r.df == null ? s.df : r.df), connected: connected, demand: demand, on: r.on !== false };
+      var df = d.autoFactors ? base.df : (r.df == null ? s.df : r.df);
+      var demand = connected * df;
+      return { key: s.key, ar: s.ar, en: s.en, src: s.src, srcEn: s.srcEn, wm2: wm2, df: df, ref: base.ref || s.src, refEn: base.refEn || s.srcEn, status: base.status, connected: connected, demand: demand, on: r.on !== false };
     });
     var connTot = 0, demTot = 0;
     rows.forEach(function (r) { if (r.on) { connTot += r.connected; demTot += r.demand; } });
-    var maxDemand = demTot * (d.diversity || 1);
+    var divF = d.autoFactors ? (cf.div || 0.9) : (d.diversity || 1);
+    var maxDemand = demTot * divF;
     var kva = maxDemand / (d.pf || 0.85) / 1000;   /* kVA */
     var ib = kva * 1000 / (Math.sqrt(3) * (d.voltage || 400));
-    return { rows: rows, connTot: connTot, demTot: demTot, maxDemand: maxDemand, kva: kva, ib: ib, area: area };
+    return { rows: rows, connTot: connTot, demTot: demTot, maxDemand: maxDemand, kva: kva, ib: ib, area: area, div: divF, cf: cf };
   }
 
   function render(host, state, lang, H) {
@@ -2282,9 +2341,13 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
         '<td data-l="%" class="num"><span class="ltr">' + pct.toFixed(0) + '%</span></td></tr>';
     }).join('');
 
+    var stLabel = { verified: tt('بند موثق', 'verified'), partial: tt('تحقق جزئي', 'partly verified'), unavailable: tt('جدول غير متاح', 'table unavailable') };
     var srcRows = c.rows.map(function (r) {
-      return '<li><b>' + tt(r.ar, r.en) + ':</b> ' + tt(r.src, r.srcEn) + '</li>';
-    }).join('');
+      return '<li><b>' + tt(r.ar, r.en) + ':</b> ' + tt(r.ref || r.src, r.refEn || r.srcEn) +
+        ' <span class="pill ' + (r.status === 'verified' ? 'ok' : (r.status === 'partial' ? '' : 'bad')) + '">' + (stLabel[r.status] || '') + '</span></li>';
+    }).join('') +
+      '<li><b>' + tt('معامل التنوع بين الأنظمة', 'System diversity') + ':</b> ' + tt(c.cf.divRef, c.cf.divRefEn) +
+      ' <span class="pill ' + (c.cf.divStatus === 'verified' ? 'ok' : (c.cf.divStatus === 'partial' ? '' : 'bad')) + '">' + (stLabel[c.cf.divStatus] || '') + '</span></li>';
 
     var tr = Math.max(0, c.kva * 1.25);           /* هامش 25% */
     var gen = Math.max(0, c.kva * 1.15);          /* مولد 15% هامش */
@@ -2301,7 +2364,8 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
       '</div>' +
       '<p class="sub">' + tt('المساحة بتتقرأ من الغرف المستخرجة من الرسمة (تبويب حصر) لو موجودة؛ أو أدخلها يدوي.', 'Area comes from the rooms extracted in the take-off tab when available; otherwise enter it.') + '</p>' +
       '</div></div>' +
-      '<div class="card"><div class="card-head"><h2>' + tt('الحمل المتصل ومعاملات الطلب', 'Connected load and demand factors') + '</h2></div>' +
+      '<div class="card"><div class="card-head"><h2>' + tt('الحمل المتصل ومعاملات الطلب', 'Connected load and demand factors') + ' — ' + esc(c.cf.name) + '</h2><div class="spacer"></div>' +
+      '<label class="chk2"><input type="checkbox" id="dm-auto"' + (d.autoFactors ? ' checked' : '') + '><span>' + tt('معاملات الكود', 'Code factors') + '</span></label></div>' +
       '<div class="card-body"><div class="tablewrap"><table class="res gtbl"><thead><tr><th>' + tt('النظام', 'System') + '</th><th>W/m²</th><th>' + tt('متصل kW', 'Conn kW') + '</th><th>DF</th><th>' + tt('طلب kW', 'Demand kW') + '</th><th>%</th></tr></thead><tbody>' + rowsHtml +
       '<tr><td><b>' + tt('الإجمالي', 'Total') + '</b></td><td></td><td class="num"><b><span class="ltr">' + (c.connTot / 1000).toFixed(1) + '</span></b></td><td></td><td class="num"><b><span class="ltr">' + (c.demTot / 1000).toFixed(1) + '</span></b></td><td></td></tr>' +
       '</tbody></table></div>' +
@@ -2328,6 +2392,8 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     bind('dm-div', function (v) { d.diversity = parseFloat(v) || 1; });
     bind('dm-len', function (v) { d.lengthM = parseFloat(v) || 30; });
     bind('dm-code', function (v) { d.code = v; });
+    var auto = host.querySelector('#dm-auto');
+    if (auto) auto.addEventListener('change', function () { d.autoFactors = this.checked; H.save(); H.rerender(); });
 
     host.querySelectorAll('[data-wm2]').forEach(function (el) {
       el.addEventListener('change', function () {
@@ -2378,7 +2444,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     });
   }
 
-  root.SLD_DEMAND = { defaults: defaults, compute: compute, SYS: SYS, render: render };
+  root.SLD_DEMAND = { defaults: defaults, compute: compute, SYS: SYS, DF: DF, render: render };
 })(typeof window !== 'undefined' ? window : this);
 </script>
 <script>/* محتوى الدليل الإرشادي — عربي مصري، عملي، منفصل تمامًا عن الحسابات */
