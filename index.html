@@ -426,6 +426,7 @@ table.res td .ltr { display: inline-block; }
 
 <nav class="tabs">
   <button type="button" data-tab="quick" class="on"></button>
+  <button type="button" data-tab="mech"></button>
   <button type="button" data-tab="data"></button>
   <button type="button" data-tab="results"></button>
   <button type="button" data-tab="sld"></button>
@@ -438,6 +439,10 @@ table.res td .ltr { display: inline-block; }
 <main>
   <section id="view-quick">
     <div id="quickHost"></div>
+  </section>
+
+  <section id="view-mech" hidden>
+    <div id="mechHost"></div>
   </section>
 
   <section id="view-data">
@@ -1260,6 +1265,110 @@ table.res td .ltr { display: inline-block; }
   };
 });
 </script>
+<script>/* حسابات ميكانيكا تقديرية (تكييف / سباكة / حريق) — قواعد عملية متعارف عليها، مش بديل عن كود التصميم */
+(function (root) {
+  var TR_KW = 3.517;      /* 1 TR = 3.517 kW cooling */
+  var BTUH_PER_KW = 3412;
+
+  /* W/m² لمساحة مكيفة — قيم تصميمية شائعة */
+  var LOAD_W_M2 = {
+    residential: 120,
+    office: 130,
+    retail: 150,
+    restaurant: 180,
+    warehouse: 60,
+    mosque: 150
+  };
+
+  function coolingLoad(area, type, heightM) {
+    var wm2 = LOAD_W_M2[type] || 130;
+    var h = heightM || 2.7;
+    var hf = 1 + Math.max(0, h - 2.7) * 0.08;
+    var kw = area * wm2 * hf / 1000;
+    return {
+      wm2: wm2, heightFactor: hf,
+      kw: kw,
+      tr: kw / TR_KW,
+      btuh: kw * BTUH_PER_KW
+    };
+  }
+
+  /* دكت: A = Q/v */
+  function ductSize(flowM3h, velocity) {
+    var q = flowM3h / 3600;                 /* m³/s */
+    var a = q / velocity;                   /* m² */
+    var d = Math.sqrt(4 * a / Math.PI) * 1000;   /* mm */
+    var w = Math.sqrt(2 * a) * 1000;        /* مستطيل 2:1 */
+    return { area: a, diameter: d, rectW: w, rectH: w / 2, flowM3h: flowM3h, velocity: velocity };
+  }
+
+  var DN = [15, 20, 25, 32, 40, 50, 65, 80, 100, 125, 150, 200, 250, 300];
+  function chwPipe(kw, dT, velocity) {
+    var flowLs = kw / (4.19 * dT);          /* لتر/ث */
+    var a = (flowLs / 1000) / velocity;     /* m² */
+    var d = Math.sqrt(4 * a / Math.PI) * 1000;
+    var dn = DN[DN.length - 1];
+    for (var i = 0; i < DN.length; i++) if (DN[i] >= d) { dn = DN[i]; break; }
+    return { flowLs: flowLs, flowM3h: flowLs * 3.6, d: d, dn: dn, dT: dT, velocity: velocity };
+  }
+
+  /* وحدات التكييف: سعات شائعة + القدرة الكهربية التقديرية */
+  function unitSuggestion(tr) {
+    var out = [];
+    if (tr <= 5) out.push({ type: 'سبليت / FCU', note: 'وحدة أو أكثر — 1.5–5 TR' });
+    else if (tr <= 30) out.push({ type: 'FCU + وحدة خارجية (VRF) أو باكدج', note: 'تقسيم على وحدات 2–5 TR' });
+    else if (tr <= 120) out.push({ type: 'باكدج / AHU + تشيلر صغير', note: 'أو أكثر من باكدج' });
+    else out.push({ type: 'تشيلر مياه مبردة + AHU/FCU', note: 'مع مضخات وأبراج تبريد' });
+    return out;
+  }
+
+  /* سباكة: وحدات التجهيزات (FU) */
+  var FU = { wcFlush: 5, wcTank: 2.5, urinal: 5, lavatory: 1, sink: 2, shower: 2, floorDrain: 2, washer: 2.5 };
+  function plumbing(fixtures) {
+    var total = 0;
+    Object.keys(fixtures).forEach(function (k) { total += (fixtures[k] || 0) * (FU[k] || 0); });
+    var supply;
+    if (total <= 20) supply = 25;
+    else if (total <= 60) supply = 32;
+    else if (total <= 120) supply = 40;
+    else if (total <= 250) supply = 50;
+    else if (total <= 500) supply = 65;
+    else supply = 80;
+    var drain, slope;
+    if (total <= 6) { drain = 50; slope = '1:50'; }
+    else if (total <= 20) { drain = 75; slope = '1:60'; }
+    else if (total <= 60) { drain = 100; slope = '1:80'; }
+    else if (total <= 160) { drain = 125; slope = '1:100'; }
+    else { drain = 150; slope = '1:100'; }
+    return { fu: total, supply: supply, drain: drain, slope: slope };
+  }
+
+  /* حريق: تغطية الرشاشات حسب درجة الخطورة */
+  var HAZARD = {
+    light: { label: 'خطورة خفيفة', coverage: 12, spacing: 4.6 },
+    ordinary1: { label: 'خطورة عادية ١', coverage: 12, spacing: 4.6 },
+    ordinary2: { label: 'خطورة عادية ٢', coverage: 12, spacing: 4.6 },
+    extra: { label: 'خطورة عالية', coverage: 9, spacing: 3.7 }
+  };
+  function sprinklers(area, hazard) {
+    var h = HAZARD[hazard] || HAZARD.ordinary1;
+    var heads = Math.ceil(area / h.coverage);
+    return { heads: heads, spare: Math.ceil(heads * 0.05), coverage: h.coverage, spacing: h.spacing, label: h.label };
+  }
+  function firePump(flowM3h, minutes) {
+    var tank = flowM3h * (minutes / 60);
+    return { flowM3h: flowM3h, minutes: minutes, tankM3: tank, gpm: flowM3h * 4.403 };
+  }
+
+  var api = {
+    TR_KW: TR_KW, LOAD_W_M2: LOAD_W_M2, HAZARD: HAZARD, FU: FU, DN: DN,
+    coolingLoad: coolingLoad, ductSize: ductSize, chwPipe: chwPipe,
+    unitSuggestion: unitSuggestion, plumbing: plumbing, sprinklers: sprinklers, firePump: firePump
+  };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  root.SLD_MECH = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+</script>
 <script>/* محتوى الدليل الإرشادي — عربي مصري، عملي، منفصل تمامًا عن الحسابات */
 (function (root) {
   var G = {
@@ -1699,6 +1808,7 @@ table.res td .ltr { display: inline-block; }
       appTitle: 'سنجل لاين',
       appSub: 'حساب وتصميم لوحات التوزيع ورسم الـ SLD',
       tabQuick: 'حاسبة سريعة',
+      tabMech: 'ميكانيكا',
       tabData: 'اللوحات',
       quickTitle: 'حاسبة سريعة — قدرة ← كابل وقاطع',
       powerLabel: 'القدرة',
@@ -1840,6 +1950,7 @@ table.res td .ltr { display: inline-block; }
       appTitle: 'SingleLine',
       appSub: 'Panel design: loads, cables, breakers and SLD',
       tabQuick: 'Quick',
+      tabMech: 'Mechanical',
       tabData: 'Panels',
       quickTitle: 'Quick calculator - rating to cable and breaker',
       powerLabel: 'Rating',
@@ -2022,6 +2133,7 @@ table.res td .ltr { display: inline-block; }
       lang: 'ar',
       project: { name: 'مشروع لوحات التوزيع', rev: '0' },
       quick: { value: 30, unit: 'kW', phases: 3, voltage: 400, pf: 0.85, lengthM: 50, method: 'C', tempC: 40, groupCount: 1 },
+      mech: { tab: 'hvac', area: 120, type: 'office', height: 2.7, flow: 1700, vel: 5, tr: 10, dT: 5.5, chwVel: 1.5, fx: { wcFlush: 0, wcTank: 6, urinal: 2, lavatory: 6, sink: 3, shower: 4, floorDrain: 4 }, hazard: 'ordinary1', pumpFlow: 60, minutes: 60 },
       boq: { waste: 10, prices: {} },
       settings: { code: 'ecp', ieee: true, sourceType: 'transformer', insulation: 'pvc', method: 'C', tempC: 40, groupCount: 1, groupArr: 'bunched', vdBranch: 2.5, vdTotal: 5 },
       root: {
@@ -2087,13 +2199,165 @@ table.res td .ltr { display: inline-block; }
       tabs[i].classList.toggle('on', k === tab);
     }
     document.getElementById('view-quick').hidden = tab !== 'quick';
+    document.getElementById('view-mech').hidden = tab !== 'mech';
     var kp = document.getElementById('kpis');
-    if (kp) kp.style.display = (tab === 'quick' || tab === 'guide' || tab === 'codes') ? 'none' : '';
+    if (kp) kp.style.display = (tab === 'quick' || tab === 'guide' || tab === 'mech') ? 'none' : '';
     document.getElementById('view-data').hidden = tab !== 'data';
     document.getElementById('view-results').hidden = tab !== 'results';
     document.getElementById('view-sld').hidden = tab !== 'sld';
     document.getElementById('view-guide').hidden = tab !== 'guide';
     document.getElementById('view-boq').hidden = tab !== 'boq';
+  }
+
+  /* ---------------- render: mechanics (HVAC / plumbing / fire) ---------------- */
+  function tt(ar, en) { return lang === 'ar' ? ar : en; }
+
+  function mechDefaults() {
+    return {
+      tab: 'hvac',
+      area: 120, type: 'office', height: 2.7,
+      flow: 1700, vel: 5,
+      tr: 10, dT: 5.5, chwVel: 1.5,
+      fx: { wcFlush: 0, wcTank: 6, urinal: 2, lavatory: 6, sink: 3, shower: 4, floorDrain: 4 },
+      hazard: 'ordinary1',
+      pumpFlow: 60, minutes: 60
+    };
+  }
+
+  function mechCards(rows) {
+    return '<div class="qres">' + rows.map(function (r) {
+      return '<div class="qcard"><div class="qk">' + esc(r[0]) + '</div>' +
+        '<div class="qv">' + r[1] + (r[2] ? ' <small>' + esc(r[2]) + '</small>' : '') + '</div>' +
+        '<div class="qt">' + esc(r[3] || '') + '</div></div>';
+    }).join('') + '</div>';
+  }
+
+  function mechResults() {
+    var M = window.SLD_MECH, m = state.mech;
+    if (m.tab === 'plumb') {
+      var p = M.plumbing(m.fx);
+      return mechCards([
+        [tt('وحدات التجهيزات', 'Fixture units'), p.fu.toFixed(1), 'FU', tt('مجموع كل التجهيزات المدخلة', 'sum of the entered fixtures')],
+        [tt('قطر التغذية', 'Supply pipe'), 'DN ' + p.supply, 'mm', tt('تقديري حسب وحدات التجهيزات', 'estimated from fixture units')],
+        [tt('قطر الصرف', 'Drain pipe'), 'DN ' + p.drain, 'mm', tt('تقديري', 'estimated')],
+        [tt('ميل الصرف', 'Drain slope'), p.slope, '', tt('الحد الأدنى الشائع', 'typical minimum')]
+      ]);
+    }
+    if (m.tab === 'fire') {
+      var s = M.sprinklers(m.area, m.hazard);
+      var fp = M.firePump(m.pumpFlow, m.minutes);
+      return mechCards([
+        [tt('عدد الرشاشات', 'Sprinkler heads'), String(s.heads), tt('عدد', 'heads'), s.label + ' — ' + s.coverage + ' m²/head'],
+        [tt('رشاشات احتياطية', 'Spare heads'), String(s.spare), tt('عدد', 'heads'), tt('٥٪ احتياطي', '5% spare')],
+        [tt('أقصى مسافة بين الرشاشات', 'Max spacing'), String(s.spacing), 'm', tt('حسب درجة الخطورة', 'per hazard class')],
+        [tt('حجم خزان الحريق', 'Fire tank'), fp.tankM3.toFixed(1), 'm³', m.pumpFlow + ' m³/h × ' + m.minutes + ' min'],
+        [tt('تصرف الطلمبة', 'Pump flow'), fp.gpm.toFixed(0), 'GPM', (m.pumpFlow) + ' m³/h']
+      ]);
+    }
+    /* hvac */
+    var c = M.coolingLoad(m.area, m.type, m.height);
+    var d = M.ductSize(m.flow, m.vel);
+    var w = M.chwPipe(m.tr * M.TR_KW, m.dT, m.chwVel);
+    var u = M.unitSuggestion(c.tr);
+    return mechCards([
+      [tt('حمل التبريد', 'Cooling load'), c.kw.toFixed(1), 'kW', c.wm2 + ' W/m² × ' + m.area + ' m² · ' + c.heightFactor.toFixed(2)],
+      [tt('بالطن تبريد', 'Tons of refrigeration'), c.tr.toFixed(1), 'TR', (c.btuh / 1000).toFixed(1) + ' kBTU/h'],
+      [tt('قطر الدكت الدائري', 'Round duct'), d.diameter.toFixed(0), 'mm', m.flow + ' m³/h @ ' + m.vel + ' m/s · A = ' + d.area.toFixed(3) + ' m²'],
+      [tt('الدكت المستطيل (2:1)', 'Rect duct (2:1)'), d.rectW.toFixed(0) + '×' + d.rectH.toFixed(0), 'mm', tt('نفس المساحة', 'same area')],
+      [tt('تصرف المياه المبردة', 'CHW flow'), w.flowM3h.toFixed(2), 'm³/h', m.tr + ' TR @ ΔT ' + m.dT + '°C'],
+      [tt('قطر ماسورة التبريد', 'CHW pipe'), 'DN ' + w.dn, 'mm', tt('سرعة', 'velocity') + ' ' + m.chwVel + ' m/s'],
+      [tt('الوحدة المقترحة', 'Suggested unit'), u[0].type, '', u[0].note]
+    ]);
+  }
+
+  function renderMech() {
+    var m = state.mech;
+    var chip = function (id, label) {
+      return '<button class="chip' + (m.tab === id ? ' on' : '') + '" data-mech="' + id + '" type="button">' + esc(label) + '</button>';
+    };
+    var fields = '';
+    if (m.tab === 'hvac') {
+      var types = [['residential', tt('سكني', 'Residential')], ['office', tt('مكاتب', 'Office')], ['retail', tt('تجاري', 'Retail')], ['restaurant', tt('مطعم', 'Restaurant')], ['warehouse', tt('مخزن', 'Warehouse')], ['mosque', tt('مسجد', 'Mosque')]];
+      fields =
+        '<label class="f"><span>' + tt('المساحة م²', 'Area m²') + '</span><input id="m-area" type="number" min="1" step="1" value="' + m.area + '"></label>' +
+        '<label class="f"><span>' + tt('نوع المكان', 'Space type') + '</span><select id="m-type">' +
+        types.map(function (t) { return '<option value="' + t[0] + '"' + (m.type === t[0] ? ' selected' : '') + '>' + esc(t[1]) + '</option>'; }).join('') + '</select></label>' +
+        '<label class="f"><span>' + tt('ارتفاع السقف م', 'Ceiling height m') + '</span><input id="m-height" type="number" min="2" step="0.1" value="' + m.height + '"></label>' +
+        '<label class="f"><span>' + tt('تصرف الهوا m³/h', 'Airflow m³/h') + '</span><input id="m-flow" type="number" min="1" step="50" value="' + m.flow + '"></label>' +
+        '<label class="f"><span>' + tt('سرعة الهوا m/s', 'Air velocity m/s') + '</span><input id="m-vel" type="number" min="1" step="0.5" value="' + m.vel + '"></label>' +
+        '<label class="f"><span>' + tt('حمل التشيلر TR', 'Chiller load TR') + '</span><input id="m-tr" type="number" min="1" step="1" value="' + m.tr + '"></label>' +
+        '<label class="f"><span>' + tt('ΔT للمياه °C', 'CHW ΔT °C') + '</span><input id="m-dt" type="number" min="1" step="0.5" value="' + m.dT + '"></label>' +
+        '<label class="f"><span>' + tt('سرعة المياه m/s', 'Water velocity m/s') + '</span><input id="m-chv" type="number" min="0.5" step="0.1" value="' + m.chwVel + '"></label>';
+    } else if (m.tab === 'plumb') {
+      var names = { wcFlush: tt('صفاية ضغط', 'WC flush valve'), wcTank: tt('صفاية خزان', 'WC tank'), urinal: tt('مبولة', 'Urinal'), lavatory: tt('حوض', 'Lavatory'), sink: tt('حوض مطبخ', 'Sink'), shower: tt('دش', 'Shower'), floorDrain: tt('بلاعة', 'Floor drain') };
+      Object.keys(names).forEach(function (k) {
+        fields += '<label class="f"><span>' + esc(names[k]) + '</span><input id="fx-' + k + '" data-fx="' + k + '" type="number" min="0" step="1" value="' + (m.fx[k] || 0) + '"></label>';
+      });
+    } else {
+      fields =
+        '<label class="f"><span>' + tt('المساحة م²', 'Area m²') + '</span><input id="m-area" type="number" min="1" step="1" value="' + m.area + '"></label>' +
+        '<label class="f"><span>' + tt('درجة الخطورة', 'Hazard class') + '</span><select id="m-hazard">' +
+        ['light', 'ordinary1', 'ordinary2', 'extra'].map(function (h) {
+          return '<option value="' + h + '"' + (m.hazard === h ? ' selected' : '') + '>' + esc(window.SLD_MECH.HAZARD[h].label) + '</option>';
+        }).join('') + '</select></label>' +
+        '<label class="f"><span>' + tt('تصرف الطلمبة m³/h', 'Pump flow m³/h') + '</span><input id="m-pump" type="number" min="1" step="5" value="' + m.pumpFlow + '"></label>' +
+        '<label class="f"><span>' + tt('مدة التشغيل (دقيقة)', 'Run time (min)') + '</span><input id="m-min" type="number" min="10" step="10" value="' + m.minutes + '"></label>';
+    }
+
+    var html = '' +
+      '<div class="chips">' + chip('hvac', tt('تكييف', 'HVAC')) + chip('plumb', tt('سباكة', 'Plumbing')) + chip('fire', tt('حريق', 'Fire fighting')) + '</div>' +
+      '<div class="card"><div class="card-head"><h2>' + tt('حاسبات ميكانيكا (تقديرية)', 'Mechanical calculators (estimate)') + '</h2></div>' +
+      '<div class="card-body"><div class="qgrid">' + fields + '</div></div></div>' +
+      '<div id="mechRes">' + mechResults() + '</div>' +
+      '<p class="disclaimer">' + tt('قيم تقديرية للتخطيط المبدئي (مساحات/تصرفات/أقطار شائعة) — التصميم النهائي بالكود المختص وكتالوجات الوحدات.', 'Estimates for early planning (areas, flows, common sizes) - final design per the governing code and unit catalogues.') + '</p>';
+
+    document.getElementById('mechHost').innerHTML = html;
+
+    function bindNum(id, key) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener('input', function () {
+        var v = parseFloat(this.value);
+        state.mech[key] = isFinite(v) ? v : 0;
+        document.getElementById('mechRes').innerHTML = mechResults();
+        save();
+      });
+    }
+    if (m.tab === 'hvac') {
+      bindNum('m-area', 'area'); bindNum('m-height', 'height'); bindNum('m-flow', 'flow');
+      bindNum('m-vel', 'vel'); bindNum('m-tr', 'tr'); bindNum('m-dt', 'dT'); bindNum('m-chv', 'chwVel');
+      document.getElementById('m-type').addEventListener('change', function () {
+        state.mech.type = this.value;
+        document.getElementById('mechRes').innerHTML = mechResults();
+        save();
+      });
+    } else if (m.tab === 'plumb') {
+      var els = document.querySelectorAll('#mechHost [data-fx]');
+      for (var i = 0; i < els.length; i++) {
+        els[i].addEventListener('input', function () {
+          var k = this.getAttribute('data-fx');
+          var v = parseFloat(this.value);
+          state.mech.fx[k] = isFinite(v) ? v : 0;
+          document.getElementById('mechRes').innerHTML = mechResults();
+          save();
+        });
+      }
+    } else {
+      bindNum('m-area', 'area'); bindNum('m-pump', 'pumpFlow'); bindNum('m-min', 'minutes');
+      document.getElementById('m-hazard').addEventListener('change', function () {
+        state.mech.hazard = this.value;
+        document.getElementById('mechRes').innerHTML = mechResults();
+        save();
+      });
+    }
+    var chips = document.querySelectorAll('#mechHost .chip');
+    for (var j = 0; j < chips.length; j++) {
+      chips[j].addEventListener('click', function () {
+        state.mech.tab = this.getAttribute('data-mech');
+        renderMech();
+        save();
+      });
+    }
   }
 
   /* ---------------- render: quick calculator (first screen) ---------------- */
@@ -2856,6 +3120,7 @@ table.res td .ltr { display: inline-block; }
     renderTree();
     renderStatic();
     renderQuick();
+    renderMech();
     renderGuide();
     refresh();
   }
@@ -2870,6 +3135,7 @@ table.res td .ltr { display: inline-block; }
       if (tab === 'sld') { zoomMode = 'fit'; applyZoom(); }
       if (tab === 'guide') renderGuide();
       if (tab === 'quick') renderQuick();
+      if (tab === 'mech') renderMech();
     });
 
     document.getElementById('langBtn').addEventListener('click', function () {
@@ -2984,6 +3250,7 @@ table.res td .ltr { display: inline-block; }
     if (!state.project) state.project = { name: '', rev: '0' };
     if (!state.quick) state.quick = { value: 30, unit: 'kW', phases: 3, voltage: 400, pf: 0.85, lengthM: 50, method: 'C', tempC: 40, groupCount: 1 };
     if (!state.boq) state.boq = { waste: 10, prices: {} };
+    if (!state.mech) state.mech = mechDefaults();
     normalizeSettings();
     renderAll();
     bindEvents();
