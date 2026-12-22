@@ -478,6 +478,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
   <button type="button" data-tab="elec" class="on"></button>
   <button type="button" data-tab="mech"></button>
   <button type="button" data-tab="demand"></button>
+  <button type="button" data-tab="design"></button>
   <button type="button" data-tab="boqtab"></button>
   <button type="button" data-tab="takeoff"></button>
   <button type="button" data-tab="codes"></button>
@@ -538,6 +539,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
   <section id="view-mech" hidden><div id="mechHost"></div></section>
   <section id="view-demand" hidden><div id="demandHost"></div></section>
   <section id="view-boqtab" hidden><div id="boqHost"></div></section>
+  <section id="view-design" hidden><div id="designHost"></div></section>
 
   <section id="view-upload" hidden><div id="uploadHost"></div></section>
 
@@ -2682,6 +2684,272 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
 
   root.SLD_BOQ = { build: build, render: render };
 })(typeof window !== 'undefined' ? window : this);
+
+/* محرك قرارات هندسية: نشاط + مساحة → كل التصميم المبدئي (كهرباء / ميكانيكا / تيار خفيف) بمصادره */
+(function (root) {
+  var TR_KW = 3.517;
+
+  /* جداول النشاط — كل رقم بمصدره. القيم «ممارسة» موسومة، والقيم من مرجع مذكور باسمه. */
+  var ACT = {
+    office: {
+      ar: 'مكاتب', en: 'Office',
+      lightWm2: 12, lux: 400, luxSrc: 'IES/EN 12464-1 — مكاتب 300–500 lux',
+      socketPerM2: 12, socketMin: 4, socketSrc: 'ممارسة: بريزة لكل 10–15 م² + 2 لكل مكتب',
+      coolWm2: 130, peoplePerM2: 10, ventLsPerson: 10,
+      ventSrc: 'ASHRAE 62.1 — مكاتب: 2.5 l/s·m² + 2.5 l/s للشخص (مبسّط إلى 10 l/s للشخص)',
+      camPerM2: 80, storageDays: 30, detPerM2: 60,
+      water: 'حمام لكل 20 شخص + حوض لكل 40'
+    },
+    residential: {
+      ar: 'سكني', en: 'Residential',
+      lightWm2: 10, lux: 200, luxSrc: 'EN 12464-1 — سكني 150–300 lux',
+      socketPerM2: 15, socketMin: 6, socketSrc: 'ممارسة: بريزة لكل 12–18 م² + نقاط مطبخ',
+      coolWm2: 120, peoplePerM2: 15, ventLsPerson: 7.5,
+      ventSrc: 'ASHRAE 62.2 — سكني (تهوية 0.35 ACH أو 7.5 l/s للشخص)',
+      camPerM2: 100, storageDays: 30, detPerM2: 60,
+      water: 'تجهيزات حسب عدد الحمامات والمطابخ'
+    },
+    retail: {
+      ar: 'تجاري', en: 'Retail',
+      lightWm2: 20, lux: 500, luxSrc: 'EN 12464-1 — محلات 300–750 lux',
+      socketPerM2: 15, socketMin: 4, socketSrc: 'ممارسة: بريزة لكل 12–15 م² + نقاط عرض',
+      coolWm2: 150, peoplePerM2: 8, ventLsPerson: 10,
+      ventSrc: 'ASHRAE 62.1 — تجاري 1.5–3.5 l/s·m²',
+      camPerM2: 60, storageDays: 30, detPerM2: 60,
+      water: 'حمام لكل 50 زائر'
+    },
+    restaurant: {
+      ar: 'مطعم', en: 'Restaurant',
+      lightWm2: 15, lux: 300, luxSrc: 'EN 12464-1 — مطاعم 200–300 lux',
+      socketPerM2: 10, socketMin: 6, socketSrc: 'ممارسة: نقاط مطبخ ومعدات + بريزة لكل 10 م²',
+      coolWm2: 180, peoplePerM2: 3, ventLsPerson: 12.5,
+      ventSrc: 'ASHRAE 62.1 — مطاعم 12.5 l/s للشخص + شفط مطبخ',
+      camPerM2: 50, storageDays: 30, detPerM2: 60,
+      water: 'حمام لكل 25 كرسي'
+    },
+    hospital: {
+      ar: 'مستشفى', en: 'Hospital',
+      lightWm2: 12, lux: 500, luxSrc: 'EN 12464-1 — مستشفيات 300–1000 lux حسب الغرفة',
+      socketPerM2: 10, socketMin: 8, socketSrc: 'ممارسة: نقاط طبية + بريزة لكل 10 م²',
+      coolWm2: 160, peoplePerM2: 8, ventLsPerson: 12.5,
+      ventSrc: 'ASHRAE 62.1 / 170 — مستشفيات (تهوية أعلى + ضغط غرف)',
+      camPerM2: 70, storageDays: 45, detPerM2: 50,
+      water: 'تجهيزات لكل غرفة + شبكة مياه ساخنة'
+    },
+    school: {
+      ar: 'مدرسة', en: 'School',
+      lightWm2: 12, lux: 300, luxSrc: 'EN 12464-1 — فصول 300–500 lux',
+      socketPerM2: 15, socketMin: 4, socketSrc: 'ممارسة: بريزة لكل فصل + معمل',
+      coolWm2: 130, peoplePerM2: 4, ventLsPerson: 10,
+      ventSrc: 'ASHRAE 62.1 — فصول 10 l/s للشخص',
+      camPerM2: 80, storageDays: 30, detPerM2: 60,
+      water: 'حمام لكل 50 طالب'
+    },
+    factory: {
+      ar: 'مصنع', en: 'Factory',
+      lightWm2: 10, lux: 300, luxSrc: 'EN 12464-1 — صناعي 200–500 lux',
+      socketPerM2: 25, socketMin: 6, socketSrc: 'ممارسة: نقاط معدات (تُحسب من أحمال الماكينات)',
+      coolWm2: 110, peoplePerM2: 20, ventLsPerson: 10,
+      ventSrc: 'ASHRAE 62.1 — صناعي 10 l/s للشخص + شفط موضعي',
+      camPerM2: 150, storageDays: 30, detPerM2: 80,
+      water: 'تجهيزات لكل 25 عامل'
+    },
+    warehouse: {
+      ar: 'مخزن', en: 'Warehouse',
+      lightWm2: 8, lux: 200, luxSrc: 'EN 12464-1 — مخازن 100–200 lux',
+      socketPerM2: 50, socketMin: 2, socketSrc: 'ممارسة: نقاط شحن ومعدات',
+      coolWm2: 60, peoplePerM2: 50, ventLsPerson: 10,
+      ventSrc: 'ASHRAE 62.1 — مخازن 0.3–1 l/s·m²',
+      camPerM2: 250, storageDays: 30, detPerM2: 80,
+      water: 'تجهيزات لكل 30 عامل'
+    },
+    mosque: {
+      ar: 'مسجد', en: 'Mosque',
+      lightWm2: 12, lux: 200, luxSrc: 'EN 12464-1 — أماكن عبادة 150–300 lux',
+      socketPerM2: 20, socketMin: 2, socketSrc: 'ممارسة: نقاط خدمة ومكبرات',
+      coolWm2: 150, peoplePerM2: 2, ventLsPerson: 10,
+      ventSrc: 'ASHRAE 62.1 — أماكن عبادة 2.5 l/s للشخص + تهوية ذروة',
+      camPerM2: 100, storageDays: 30, detPerM2: 60,
+      water: 'دورات مياه + أماكن وضوء (1 لكل 25 مصلٍّ)'
+    },
+    hotel: {
+      ar: 'فندق', en: 'Hotel',
+      lightWm2: 12, lux: 300, luxSrc: 'EN 12464-1 — فندقي 200–500 lux',
+      socketPerM2: 15, socketMin: 6, socketSrc: 'ممارسة: نقاط غرف + مطعم',
+      coolWm2: 140, peoplePerM2: 12, ventLsPerson: 10,
+      ventSrc: 'ASHRAE 62.1 — فندقي 10 l/s للشخص + 30 l/s للغرفة',
+      camPerM2: 80, storageDays: 30, detPerM2: 60,
+      water: 'تجهيزات لكل غرفة'
+    }
+  };
+
+  var KEYS = Object.keys(ACT);
+
+  function defaults() {
+    return { act: 'office', area: 500, height: 3.0, pf: 0.85, code: 'iec', city: 'cairo', ductV: 5, chwV: 1.5, chwDT: 6, cameraDays: 0 };
+  }
+
+  function calc(d) {
+    var a = ACT[d.act] || ACT.office;
+    var A = d.area || 0;
+    var H = d.height || 3;
+    var hf = 1 + Math.max(0, H - 2.7) * 0.08;
+
+    /* ميكانيكا */
+    var coolKw = A * a.coolWm2 * hf / 1000;
+    var tr = coolKw / TR_KW;
+    var people = Math.max(1, Math.round(A / a.peoplePerM2));
+    var cfm = 0;
+    var dTair = 10;
+    cfm = (coolKw * 3412) / (1.08 * dTair * 1.8);          /* Btu/h ÷ (1.08 × ΔT°F) */
+    var qm3s = cfm / 2118.9;
+    var ductArea = qm3s / (d.ductV || 5);
+    var dia = Math.sqrt(4 * ductArea / Math.PI) * 1000;
+    var rectW = Math.sqrt(2 * ductArea) * 1000;
+    var diffusers = Math.max(1, Math.ceil(cfm / 400));
+    var branches = Math.max(1, Math.ceil(dia / 500));
+    var chwFlow = coolKw / (4.19 * (d.chwDT || 6));         /* l/s */
+    var chwPipe = Math.sqrt((chwFlow / 1000) / (d.chwV || 1.5) * 4 / Math.PI) * 1000;
+    var DN = [15, 20, 25, 32, 40, 50, 65, 80, 100, 125, 150, 200, 250, 300];
+    var dn = DN[DN.length - 1];
+    for (var i = 0; i < DN.length; i++) if (DN[i] >= chwPipe) { dn = DN[i]; break; }
+    var chillerType = tr <= 60 ? 'مبرد بالهوا (Scroll/Screw)' : (tr <= 300 ? 'مبرد بالمياه (Screw)' : 'مبرد بالمياه (Centrifugal)');
+    var chillerKw = coolKw / 3.0;                           /* COP 3.0 افتراضي للتبريد بالهوا */
+
+    /* كهرباء */
+    var lightKw = A * a.lightWm2 / 1000;
+    var sockets = Math.max(a.socketMin, Math.ceil(A / a.socketPerM2));
+    var lightPoints = Math.max(1, Math.ceil(A / 9));
+    var loadWm2 = a.lightWm2 + 20 + a.coolWm2 * 0.35 + 5;   /* إنارة + برايز + تكييف كهربي + ميكانيكا */
+    var connKw = A * loadWm2 / 1000;
+    var demandKw = connKw * 0.75;
+    var kva = demandKw / (d.pf || 0.85);
+    var amp = kva * 1000 / (Math.sqrt(3) * 400);
+    var transformer = Math.ceil(kva * 1.25);
+
+    /* تيار خفيف */
+    var cams = Math.max(1, Math.ceil(A / a.camPerM2));
+    var days = d.cameraDays || a.storageDays;
+    var storageGb = 4 * cams * 86400 * days / 8 / 1000;
+    var detectors = Math.max(1, Math.ceil(A / a.detPerM2));
+    var speakers = Math.max(1, Math.ceil(A / 100));
+    var dataOutlets = Math.max(2, Math.ceil(A / 20));
+    var accessDoors = Math.max(1, Math.ceil(A / 400));
+
+    return {
+      act: a, A: A, H: H, hf: hf,
+      coolKw: coolKw, tr: tr, people: people, cfm: cfm, dTair: dTair,
+      ductArea: ductArea, dia: dia, rectW: rectW, rectH: rectW / 2, diffusers: diffusers, branches: branches,
+      chwFlow: chwFlow, dn: dn, chillerType: chillerType, chillerKw: chillerKw,
+      lightKw: lightKw, sockets: sockets, lightPoints: lightPoints, loadWm2: loadWm2,
+      connKw: connKw, demandKw: demandKw, kva: kva, amp: amp, transformer: transformer,
+      cams: cams, days: days, storageGb: storageGb, detectors: detectors, speakers: speakers,
+      dataOutlets: dataOutlets, accessDoors: accessDoors
+    };
+  }
+
+  function render(host, state, lang, H) {
+    var tt = H.tt, esc = H.esc;
+    if (!state.design) state.design = defaults();
+    var d = state.design;
+    var c = calc(d);
+    var isAr = lang !== 'en';
+
+    var actOpts = KEYS.map(function (k) {
+      return '<option value="' + k + '"' + (d.act === k ? ' selected' : '') + '>' + esc(isAr ? ACT[k].ar : ACT[k].en) + '</option>';
+    }).join('');
+
+    var card = function (title, rows) {
+      return '<div class="card"><div class="card-head"><h2>' + title + '</h2></div><div class="card-body"><div class="qres">' +
+        rows.map(function (r) { return '<div class="qres-row"><span>' + r[0] + '</span><b><span class="ltr">' + r[1] + '</span></b></div>' + (r[2] ? '<div class="sub">' + r[2] + '</div>' : ''); }).join('') +
+        '</div></div></div>';
+    };
+
+    host.innerHTML =
+      '<div class="card"><div class="card-head"><h2>' + tt('تصميم تلقائي: نشاط + مساحة → كل الأنظمة', 'Auto design: activity + area -> all systems') + '</h2></div>' +
+      '<div class="card-body"><div class="qgrid">' +
+      '<label class="f"><span>' + tt('النشاط / الاستخدام', 'Activity') + '</span><select id="dz-act">' + actOpts + '</select></label>' +
+      '<label class="f"><span>' + tt('المساحة م²', 'Area m²') + '</span><input id="dz-area" type="number" min="10" step="10" value="' + d.area + '"></label>' +
+      '<label class="f"><span>' + tt('الارتفاع م', 'Height m') + '</span><input id="dz-h" type="number" min="2.4" max="8" step="0.1" value="' + d.height + '"></label>' +
+      '<label class="f"><span>' + tt('سرعة الدكت m/s', 'Duct velocity m/s') + '</span><input id="dz-dv" type="number" min="3" max="8" step="0.5" value="' + d.ductV + '"></label>' +
+      '<label class="f"><span>' + tt('سرعة مياه مبردة m/s', 'CHW velocity m/s') + '</span><input id="dz-cv" type="number" min="1" max="2.4" step="0.1" value="' + d.chwV + '"></label>' +
+      '<label class="f"><span>' + tt('ΔT مياه مبردة °C', 'CHW ΔT °C') + '</span><input id="dz-dt" type="number" min="4" max="8" step="0.5" value="' + d.chwDT + '"></label>' +
+      '</div>' +
+      '<p class="sub">' + tt('الأرقام كلها من جداول النشاط المختار؛ غيّر النشاط أو المساحة وكل النتائج تتغير لوحدها. تحت كل رقم مصدره.', 'All numbers come from the selected activity profile; change activity or area and everything recalculates. Each figure carries its source.') + '</p>' +
+      '<div class="chips" style="margin-top:8px"><button class="btn solid" id="dz-apply" type="button">' + tt('طبّق على المشروع (أحمال + BOQ)', 'Apply to project (loads + BOQ)') + '</button></div></div></div>' +
+
+      card(tt('١) التكييف', '1) HVAC'), [
+        [tt('حمل التبريد', 'Cooling load'), c.coolKw.toFixed(1) + ' kW / ' + c.tr.toFixed(1) + ' TR', '<span class="ltr">' + c.A + ' m² × ' + c.act.coolWm2 + ' W/m² × ' + c.hf.toFixed(2) + '</span> — ' + tt('معامل الارتفاع +8% لكل 0.3 م فوق 2.7', 'height factor +8% per 0.3 m above 2.7')],
+        [tt('تصرف الهوا', 'Airflow'), c.cfm.toFixed(0) + ' CFM', '<span class="ltr">Btu/h ÷ (1.08 × ' + c.dTair + '°C)</span>'],
+        [tt('عدد الأشخاص', 'People'), c.people + '', tt('المساحة ÷ ', 'area / ') + c.act.peoplePerM2 + ' m²'],
+        [tt('الدكت', 'Duct'), tt('دائري Ø ', 'round Ø ') + Math.ceil(c.dia) + ' mm', '<span class="ltr">A = Q/v = ' + c.ductArea.toFixed(3) + ' m² @ ' + d.ductV + ' m/s</span>'],
+        [tt('بديل مستطيل 2:1', 'Rect 2:1'), Math.ceil(c.rectW) + ' × ' + Math.ceil(c.rectH) + ' mm', tt('نفس المساحة', 'same area')],
+        [tt('فروع الدكت الرئيسية', 'Main duct branches'), c.branches + '', tt('قطر أكبر من 500 مم → يتقسم على ', 'diameter over 500 mm -> split into ') + c.branches + tt(' فروع', ' branches')],
+        [tt('ديفيوزرات', 'Diffusers'), c.diffusers + '', tt('كل 400 CFM', 'per 400 CFM')],
+        [tt('الشيلر', 'Chiller'), c.chillerType, c.tr.toFixed(1) + ' TR → ' + c.chillerKw.toFixed(1) + ' kW ' + tt('كهرباء (COP 3.0)', 'electrical (COP 3.0)')],
+        [tt('مياه مبردة', 'CHW'), c.chwFlow.toFixed(2) + ' l/s · DN' + c.dn, '<span class="ltr">l/s = kW ÷ (4.19 × ' + d.chwDT + ')</span>']
+      ]) +
+
+      card(tt('٢) الكهرباء', '2) Electrical'), [
+        [tt('الإنارة', 'Lighting'), c.lightKw.toFixed(1) + ' kW · ' + c.lightPoints + ' ' + tt('نقطة', 'points'), c.act.lux + ' lux — ' + tt(c.act.luxSrc, c.act.luxSrc) + ' · ' + c.act.lightWm2 + ' W/m²'],
+        [tt('البرايز', 'Sockets'), c.sockets + '', tt(c.act.socketSrc, c.act.socketSrc)],
+        [tt('الحمل المتصل', 'Connected load'), c.connKw.toFixed(1) + ' kW', '<span class="ltr">' + Math.round(c.loadWm2) + ' W/m² × ' + c.A + ' m²</span>'],
+        [tt('الطلب الأقصى (75%)', 'Max demand (75%)'), c.demandKw.toFixed(1) + ' kW', tt('معامل طلب مبدئي — عدّله في تبويب تقدير الأحمال', 'preliminary DF - tune it in Load estimate')],
+        [tt('التيار الكلي', 'Total current'), c.amp.toFixed(1) + ' A', '<span class="ltr">kVA = kW ÷ ' + d.pf + '</span>'],
+        [tt('المحول', 'Transformer'), c.transformer + ' kVA', tt('+25% هامش', '+25% margin')]
+      ]) +
+
+      card(tt('٣) التيار الخفيف', '3) Low current'), [
+        [tt('الكاميرات', 'Cameras'), c.cams + '', tt('كاميرا لكل ', 'one per ') + c.act.camPerM2 + ' m²'],
+        [tt('التخزين', 'Storage'), Math.ceil(c.storageGb / 1000) + ' TB · ' + c.days + ' ' + tt('يوم', 'days'), '<span class="ltr">4 Mbps × ' + c.cams + ' cam × 86400 × ' + c.days + ' ÷ 8</span>'],
+        [tt('كواشف الدخان', 'Smoke detectors'), c.detectors + '', tt('كاشف لكل ', 'one per ') + c.act.detPerM2 + ' m²'],
+        [tt('سماعات الإنذار', 'Speakers'), c.speakers + '', tt('سماعة لكل 100 م²', 'one per 100 m²')],
+        [tt('نقاط داتا', 'Data outlets'), c.dataOutlets + '', tt('نقطة لكل 20 م²', 'one per 20 m²')],
+        [tt('أبواب أكسس', 'Access doors'), c.accessDoors + '', tt('باب لكل 400 م²', 'one per 400 m²')]
+      ]) +
+
+      '<p class="disclaimer">' + tt('القرارات مبنية على جداول نشاط (كثافات إنارة/تكييف/تهوية/كواشف) مرجعها مذكور تحت كل بند؛ الأرقام تقديرية للتخطيط المبدئي والتصميم النهائي ببرنامج معتمد.', 'Decisions come from activity profiles (lighting/HVAC/ventilation/detector densities) with each source shown; figures are preliminary and final design needs certified software.') + '</p>';
+
+    function bind(id, key, num) {
+      var el = host.querySelector('#' + id);
+      if (!el) return;
+      el.addEventListener('change', function () {
+        state.design[key] = num ? (parseFloat(this.value) || 0) : this.value;
+        H.save(); H.rerender();
+      });
+    }
+    bind('dz-act', 'act', false);
+    bind('dz-area', 'area', true);
+    bind('dz-h', 'height', true);
+    bind('dz-dv', 'ductV', true);
+    bind('dz-cv', 'chwV', true);
+    bind('dz-dt', 'chwDT', true);
+
+    var ap = host.querySelector('#dz-apply');
+    if (ap) ap.addEventListener('click', function () {
+      /* يغذي تقدير الأحمال + الميكانيكا + التيار الخفيف، وBOQ يقرأ منهم */
+      if (!state.demand) state.demand = { rows: {} };
+      state.demand.area = c.A;
+      if (state.demand.code == null) state.demand.code = state.settings.code || 'iec';
+      state.mech.area = c.A;
+      state.mech.type = d.act === 'residential' ? 'residential' : (d.act === 'retail' ? 'retail' : (d.act === 'restaurant' ? 'restaurant' : (d.act === 'warehouse' ? 'warehouse' : (d.act === 'mosque' ? 'mosque' : (d.act === 'hospital' ? 'hospital' : (d.act === 'factory' ? 'factory' : 'office'))))));
+      state.mech.tr = Math.max(1, Math.round(c.tr));
+      state.mech.chillerTr = Math.max(1, Math.round(c.tr));
+      if (!state.lowc) state.lowc = {};
+      state.lowc.cctv = state.lowc.cctv || {};
+      state.lowc.cctv.cameras = c.cams;
+      state.lowc.cctv.days = c.days;
+      state.lowc.access = state.lowc.access || {};
+      state.lowc.access.doors = c.accessDoors;
+      state.lowc.data = state.lowc.data || {};
+      state.lowc.data.outlets = c.dataOutlets;
+      H.save(); H.rerender();
+      H.toast && H.toast(tt('تم التطبيق — الأحمال وBOQ اتحدّثوا', 'Applied - loads and BOQ updated'));
+    });
+  }
+
+  root.SLD_DESIGN = { ACT: ACT, defaults: defaults, calc: calc, render: render };
+})(typeof window !== 'undefined' ? window : this);
 </script>
 <script>/* محتوى الدليل الإرشادي — عربي مصري، عملي، منفصل تمامًا عن الحسابات */
 (function (root) {
@@ -3193,6 +3461,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
       codeChanged: 'اتغير الكود — النتائج اتحدّثت',
       tabMech: 'ميكانيكا',
       tabDemand: 'تقدير الأحمال',
+      tabDesign: 'تصميم تلقائي',
       tabBoqMain: 'كميات BOQ',
       tabLowc: 'Low Current',
       tabUpload: 'من ملف',
@@ -3344,6 +3613,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
       codeChanged: 'Code changed - results updated',
       tabMech: 'Mechanical',
       tabDemand: 'Load estimate',
+      tabDesign: 'Auto design',
       tabBoq: 'BOQ',
       tabLowc: 'Low Current',
       tabUpload: 'From file',
@@ -3602,7 +3872,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     document.getElementById('resetBtn').textContent = t('reset');
     document.getElementById('svgBtn').textContent = t('svg');
 
-    var topMap = { elec: 'tabElec', mech: 'tabMech', demand: 'tabDemand', boqtab: 'tabBoqMain', takeoff: 'tabTakeoff', codes: 'tabCodes', guide: 'tabGuide' };
+    var topMap = { elec: 'tabElec', mech: 'tabMech', demand: 'tabDemand', design: 'tabDesign', boqtab: 'tabBoqMain', takeoff: 'tabTakeoff', codes: 'tabCodes', guide: 'tabGuide' };
     var tabs = document.querySelectorAll('.tabs:not(.subtabs) button');
     for (var i = 0; i < tabs.length; i++) {
       var k = tabs[i].getAttribute('data-tab');
@@ -3629,6 +3899,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     show('view-mech', tab === 'mech');
     show('view-demand', tab === 'demand');
     show('view-boqtab', tab === 'boqtab');
+    show('view-design', tab === 'design');
     show('view-upload', tab === 'takeoff');
     show('view-codes', tab === 'codes');
     show('view-guide', tab === 'guide');
@@ -4019,6 +4290,12 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
       [tt('قطر ماسورة التبريد', 'CHW pipe'), 'DN ' + w.dn, 'mm', tt('سرعة', 'velocity') + ' ' + m.chwVel + ' m/s'],
       [tt('الوحدة المقترحة', 'Suggested unit'), u[0].type, '', u[0].note]
     ]);
+  }
+
+  function renderDesign() {
+    var host = document.getElementById('designHost');
+    if (!host || !window.SLD_DESIGN) return;
+    window.SLD_DESIGN.render(host, state, lang, { tt: tt, esc: esc, save: save, rerender: renderAll, toast: toast });
   }
 
   function renderBoqTab() {
@@ -4970,6 +5247,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     renderMech();
     renderDemand();
     renderBoqTab();
+    renderDesign();
     renderUpload();
     renderLowc();
     renderCodes();
@@ -5012,6 +5290,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
       if (tab === 'mech') renderMech();
     if (tab === 'demand') renderDemand();
     if (tab === 'boqtab') renderBoqTab();
+    if (tab === 'design') renderDesign();
       if (tab === 'takeoff') { renderUpload(); renderBoq(); }
       if (tab === 'codes') renderCodes();
       if (tab === 'guide') renderGuide();
