@@ -519,6 +519,11 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
   body.printing .doc-sheet { border: 0; padding: 0; }
   body.printing .doc-body input, body.printing .doc-body textarea, body.printing .doc-body select { border: 0; border-bottom: 1px dotted #94a3b8; background: #fff; }
 }
+
+/* الأقسام الرئيسية */
+.sections { display: flex; gap: 6px; padding: 6px 8px 0; background: #0b1220; }
+.sections button { flex: 1 1 0; border: 0; background: rgba(255,255,255,.08); color: #cbd5e1; font-size: 12.5px; font-weight: 700; padding: 7px 4px; border-radius: 8px 8px 0 0; cursor: pointer; }
+.sections button.on { background: #fff; color: #0f172a; }
 </style>
 </head>
 <body>
@@ -536,18 +541,26 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
   <button id="resetBtn" type="button"></button>
 </header>
 
+<nav class="sections">
+  <button type="button" data-sec="general" class="on"></button>
+  <button type="button" data-sec="elec"></button>
+  <button type="button" data-sec="mech"></button>
+</nav>
+
 <nav class="tabs">
   <button type="button" data-tab="elec" class="on"></button>
-  <button type="button" data-tab="mech"></button>
-  <button type="button" data-tab="demand"></button>
-  <button type="button" data-tab="project"></button>
-  <button type="button" data-tab="partial"></button>
-  <button type="button" data-tab="design"></button>
-  <button type="button" data-tab="boqtab"></button>
-  <button type="button" data-tab="takeoff"></button>
-  <button type="button" data-tab="docs"></button>
-  <button type="button" data-tab="codes"></button>
-  <button type="button" data-tab="guide"></button>
+  <button type="button" data-tab="mech" data-sec="mech"></button>
+  <button type="button" data-tab="demand" data-sec="elec"></button>
+  <button type="button" data-tab="project" data-sec="general"></button>
+  <button type="button" data-tab="partial" data-sec="general"></button>
+  <button type="button" data-tab="design" data-sec="general"></button>
+  <button type="button" data-tab="boqtab" data-sec="general"></button>
+  <button type="button" data-tab="boqE" data-sec="elec"></button>
+  <button type="button" data-tab="boqM" data-sec="mech"></button>
+  <button type="button" data-tab="takeoff" data-sec="elec"></button>
+  <button type="button" data-tab="docs" data-sec="general"></button>
+  <button type="button" data-tab="codes" data-sec="general"></button>
+  <button type="button" data-tab="guide" data-sec="general"></button>
 </nav>
 
 <nav class="tabs subtabs" id="subtabs">
@@ -2677,6 +2690,9 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     var built = build(state, computed);
     var rows = built.rows;
 
+    var filter = (state.boq && state.boq.sec) || 'all';
+    var keepMap = { all: null, E: ['E', 'L'], M: ['M', 'P', 'F'] };
+    var keep = keepMap[filter] || null;
     var secs = [
       { id: 'E', ar: 'أعمال كهربائية', en: 'Electrical' },
       { id: 'M', ar: 'أعمال ميكانيكية (تكييف)', en: 'Mechanical (HVAC)' },
@@ -2685,6 +2701,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
       { id: 'L', ar: 'أنظمة ضعيفة', en: 'Low current' }
     ];
 
+    if (keep) secs = secs.filter(function (s) { return keep.indexOf(s.id) >= 0; });
     var grand = 0, priced = 0, unpriced = 0;
     var body = '';
     secs.forEach(function (s) {
@@ -4533,6 +4550,11 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
       tabProject: 'مشروع',
       tabPartial: 'حساب جزئي',
       tabDocs: 'الورقيات',
+      secGeneral: 'عام',
+      secElec: 'كهربا',
+      secMech: 'ميكانيكا',
+      tabBoqElec: 'كميات كهربا',
+      tabBoqMech: 'كميات ميكانيكا',
       tabDesign: 'تصميم تلقائي',
       tabBoqMain: 'كميات BOQ',
       tabLowc: 'Low Current',
@@ -4688,6 +4710,11 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
       tabProject: 'Project',
       tabPartial: 'Partial calc',
       tabDocs: 'Documents',
+      secGeneral: 'General',
+      secElec: 'Electrical',
+      secMech: 'Mechanical',
+      tabBoqElec: 'Electrical BOQ',
+      tabBoqMech: 'Mechanical BOQ',
       tabDesign: 'Auto design',
       tabBoq: 'BOQ',
       tabLowc: 'Low Current',
@@ -4947,12 +4974,26 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     document.getElementById('resetBtn').textContent = t('reset');
     document.getElementById('svgBtn').textContent = t('svg');
 
-    var topMap = { elec: 'tabElec', mech: 'tabMech', demand: 'tabDemand', project: 'tabProject', partial: 'tabPartial', docs: 'tabDocs', design: 'tabDesign', boqtab: 'tabBoqMain', takeoff: 'tabTakeoff', codes: 'tabCodes', guide: 'tabGuide' };
+    var SECTIONS = { general: ['project', 'partial', 'design', 'docs', 'boqtab', 'codes', 'guide'], elec: ['elec', 'demand', 'takeoff', 'boqE'], mech: ['mech', 'boqM'] };
+    var foundSec = null;
+    Object.keys(SECTIONS).forEach(function (k) { if (SECTIONS[k].indexOf(tab) >= 0) foundSec = k; });
+    if (foundSec) state.section = foundSec;
+    var sec = state.section || 'general';
+    if (!SECTIONS[sec]) { sec = 'general'; state.section = sec; }
+    if (SECTIONS[sec].indexOf(tab) < 0) tab = SECTIONS[sec][0];
+    var secBtns = document.querySelectorAll('.sections button');
+    for (var si = 0; si < secBtns.length; si++) {
+      var sk2 = secBtns[si].getAttribute('data-sec');
+      secBtns[si].textContent = t(sk2 === 'general' ? 'secGeneral' : (sk2 === 'elec' ? 'secElec' : 'secMech'));
+      secBtns[si].classList.toggle('on', sk2 === sec);
+    }
+    var topMap = { elec: 'tabElec', mech: 'tabMech', demand: 'tabDemand', project: 'tabProject', partial: 'tabPartial', docs: 'tabDocs', design: 'tabDesign', boqtab: 'tabBoqMain', boqE: 'tabBoqElec', boqM: 'tabBoqMech', takeoff: 'tabTakeoff', codes: 'tabCodes', guide: 'tabGuide' };
     var tabs = document.querySelectorAll('.tabs:not(.subtabs) button');
     for (var i = 0; i < tabs.length; i++) {
       var k = tabs[i].getAttribute('data-tab');
       tabs[i].textContent = t(topMap[k] || k);
       tabs[i].classList.toggle('on', k === tab);
+      tabs[i].hidden = SECTIONS[sec].indexOf(k) < 0;
     }
     var subMap = { quick: 'tabQuick', panels: 'tabData', results: 'tabResults', sld: 'tabSld', lowc: 'tabLowc', boq: 'tabBoq' };
     var subs = document.querySelectorAll('.subtabs button');
@@ -4973,7 +5014,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     show('view-boq', (isElec && sub === 'boq') || tab === 'takeoff');
     show('view-mech', tab === 'mech');
     show('view-demand', tab === 'demand');
-    show('view-boqtab', tab === 'boqtab');
+    show('view-boqtab', tab === 'boqtab' || tab === 'boqE' || tab === 'boqM');
     show('view-design', tab === 'design');
     show('view-project', tab === 'project');
     show('view-partial', tab === 'partial');
@@ -5390,6 +5431,8 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
   function renderBoqTab() {
     var host = document.getElementById('boqHost');
     if (!host || !window.SLD_BOQ) return;
+    state.boq = state.boq || {};
+    state.boq.sec = tab === 'boqE' ? 'E' : (tab === 'boqM' ? 'M' : 'all');
     window.SLD_BOQ.render(host, state, lang, { tt: tt, esc: esc, save: save, rerender: renderAll }, computed);
   }
 
@@ -6442,6 +6485,15 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
   function bindEvents() {
     var gcEl = document.getElementById('globalCode');
     if (gcEl) gcEl.addEventListener('change', function () { setGlobalCode(this.value); });
+    document.querySelector('.sections').addEventListener('click', function (e) {
+      var b = e.target.closest('button[data-sec]');
+      if (!b) return;
+      state.section = b.getAttribute('data-sec');
+      save();
+      var list = { general: ['project', 'partial', 'design', 'docs', 'boqtab', 'codes', 'guide'], elec: ['elec', 'demand', 'takeoff', 'boqE'], mech: ['mech', 'boqM'] }[state.section];
+      if (list.indexOf(tab) < 0) tab = list[0];
+      renderAll();
+    });
     document.querySelector('.tabs:not(.subtabs)').addEventListener('click', function (e) {
       var b = e.target.closest('button[data-tab]');
       if (!b) return;
@@ -6449,7 +6501,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
       renderShell();
       if (tab === 'mech') renderMech();
     if (tab === 'demand') renderDemand();
-    if (tab === 'boqtab') renderBoqTab();
+    if (tab === 'boqtab' || tab === 'boqE' || tab === 'boqM') renderBoqTab();
     if (tab === 'design') renderDesign();
     if (tab === 'project') renderProject();
     if (tab === 'partial') renderPartial();
