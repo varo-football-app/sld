@@ -5,7 +5,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="build" content="12231300">
+<meta name="build" content="12231316">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b2c47">
 <meta name="description" content="أداة MEP: حساب الأحمال والكابلات والقواطع، رسم Single Line Diagram، ميكانيكا (تكييف/سباكة/حريق)، أنظمة ضعيفة، وحصر وكميات.">
@@ -632,6 +632,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
   <button type="button" data-tab="lccctv" data-sec="elec"></button>
   <button type="button" data-tab="lcdata" data-sec="elec"></button>
   <button type="button" data-tab="lcpa" data-sec="elec"></button>
+  <button type="button" data-tab="layout" data-sec="elec"></button>
   <button type="button" data-tab="demand" data-sec="elec"></button>
   <button type="button" data-tab="boqE" data-sec="elec"></button>
   <button type="button" data-tab="load" data-sec="mech"></button>
@@ -701,7 +702,8 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
   <section id="view-sockets" hidden><div id="socketsHost"></div></section>
   <section id="view-earth" hidden><div id="earthHost"></div></section>
   <section id="view-mech" hidden><div id="mechHost"></div></section>
-  <section id="view-demand" hidden><div id="demandHost"></div></section>
+  <section id="view-layout" hidden><div id="layoutHost"></div></section>
+<section id="view-demand" hidden><div id="demandHost"></div></section>
   <section id="view-upload" hidden><div id="uploadHost"></div></section>
   <section id="view-boqtab" hidden><div id="boqHost"></div></section>
   <section id="view-design" hidden><div id="designHost"></div></section>
@@ -2654,6 +2656,251 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
   }
 
   root.SLD_DEMAND = { defaults: defaults, compute: compute, SYS: SYS, DF: DF, render: render };
+})(typeof window !== 'undefined' ? window : this);
+
+/* رسمة توزيع توضيحية: الأوض متقسّمة ومسمّاة + رموز الأنظمة موزّعة جواها */
+(function (root) {
+  var ACT = {
+    office:   { ar: 'مكتب',        en: 'Office',     lux: 300, sMin: 4, sPer: 0.167, det: 60, cam: 0, dMin: 2, dPer: 0.100 },
+    meeting:  { ar: 'اجتماعات',    en: 'Meeting',    lux: 300, sMin: 4, sPer: 0.125, det: 60, cam: 1, dMin: 2, dPer: 0.067 },
+    corridor: { ar: 'طرقة',        en: 'Corridor',   lux: 100, sMin: 2, sPer: 0.067, det: 60, cam: 1, dMin: 0, dPer: 0.000 },
+    store:    { ar: 'مخزن',        en: 'Storage',    lux: 100, sMin: 2, sPer: 0.050, det: 60, cam: 1, dMin: 0, dPer: 0.000 },
+    kitchen:  { ar: 'مطبخ',        en: 'Kitchen',    lux: 300, sMin: 6, sPer: 0.250, det: 40, cam: 1, dMin: 0, dPer: 0.000 },
+    bath:     { ar: 'حمام',        en: 'Bathroom',   lux: 100, sMin: 2, sPer: 0.167, det: 40, cam: 0, dMin: 0, dPer: 0.000 },
+    server:   { ar: 'سيرفر',       en: 'Server',     lux: 500, sMin: 6, sPer: 0.250, det: 40, cam: 1, dMin: 4, dPer: 0.100 },
+    elec:     { ar: 'كهربا',       en: 'Electrical', lux: 300, sMin: 4, sPer: 0.100, det: 40, cam: 1, dMin: 1, dPer: 0.050 },
+    prod:     { ar: 'إنتاج',       en: 'Production', lux: 300, sMin: 6, sPer: 0.100, det: 60, cam: 1, dMin: 2, dPer: 0.050 },
+    garage:   { ar: 'جراج',        en: 'Garage',     lux: 75,  sMin: 2, sPer: 0.040, det: 40, cam: 1, dMin: 0, dPer: 0.000 },
+    other:    { ar: 'غير محدد',    en: 'Other',      lux: 300, sMin: 4, sPer: 0.125, det: 60, cam: 1, dMin: 2, dPer: 0.083 }
+  };
+  var KEYS = Object.keys(ACT);
+
+  function guess(nm) {
+    var n = (nm || '').toLowerCase();
+    if (/مطبخ|kitchen/.test(n)) return 'kitchen';
+    if (/حمام|wc|bath|toilet/.test(n)) return 'bath';
+    if (/طرق|ممر|corridor|hall|لوبي|lobby/.test(n)) return 'corridor';
+    if (/مخزن|store|storage|أرشيف/.test(n)) return 'store';
+    if (/سيرفر|server|data|داتا/.test(n)) return 'server';
+    if (/كهرب|electric|panel|لوح/.test(n)) return 'elec';
+    if (/إنتاج|prod|factory|ورشة/.test(n)) return 'prod';
+    if (/جراج|garage|parking/.test(n)) return 'garage';
+    if (/اجتماع|meeting|conference/.test(n)) return 'meeting';
+    if (/مكتب|office|إدار|admin/.test(n)) return 'office';
+    return 'other';
+  }
+
+  function counts(room) {
+    var a = ACT[room.act] || ACT.other;
+    var A = Math.max(0.5, (room.L || 0) * (room.W || 0));
+    var lights = Math.max(1, Math.ceil(A * a.lux / (3200 * 0.6 * 0.8)));
+    var socks = Math.max(a.sMin, Math.ceil(A * a.sPer));
+    var det = Math.max(1, Math.ceil(A / a.det));
+    var data = Math.max(a.dMin, Math.ceil(A * a.dPer));
+    return { A: A, lights: lights, socks: socks, det: det, cam: a.cam, data: data, act: a };
+  }
+
+  function roomsOf(state) {
+    var r = (state.mech && state.mech.rooms) || [];
+    return r.map(function (x) {
+      var L = parseFloat(x.L) || 0, W = parseFloat(x.W) || 0;
+      return { name: x.name || '', L: L, W: W, act: x.act || guess(x.name), ref: x };
+    }).filter(function (x) { return x.L > 0 && x.W > 0; });
+  }
+
+  /* رص الأوض: صفوف أفقية بمسافة متر بين الأوض */
+  function pack(rooms, maxW) {
+    var x = 0, y = 0, rowH = 0, out = [];
+    rooms.forEach(function (r) {
+      if (x > 0 && x + r.L > maxW) { x = 0; y += rowH + 2; rowH = 0; }
+      out.push({ r: r, x: x, y: y });
+      x += r.L + 2;
+      if (r.W > rowH) rowH = r.W;
+    });
+    return out;
+  }
+
+  function sym(kind, x, y, s) {
+    var g = 'stroke="#0b2c47" stroke-width="' + (0.03 * s) + '" fill="none"';
+    if (kind === 'light') return '<g transform="translate(' + x + ',' + y + ')"><circle r="' + (0.32 * s) + '" ' + g + '/><path d="M' + (-0.226 * s) + ',' + (-0.226 * s) + ' L' + (0.226 * s) + ',' + (0.226 * s) + ' M' + (-0.226 * s) + ',' + (0.226 * s) + ' L' + (0.226 * s) + ',' + (-0.226 * s) + '" ' + g + '/></g>';
+    if (kind === 'socket') return '<g transform="translate(' + x + ',' + y + ')"><path d="M' + (-0.26 * s) + ',0 A' + (0.26 * s) + ',' + (0.26 * s) + ' 0 0 0 ' + (0.26 * s) + ',0" ' + g + '/><line x1="0" y1="0" x2="0" y2="' + (-0.3 * s) + '" ' + g + '/></g>';
+    if (kind === 'det') return '<g transform="translate(' + x + ',' + y + ')"><circle r="' + (0.3 * s) + '" ' + g + '/><text y="' + (0.11 * s) + '" text-anchor="middle" font-size="' + (0.34 * s) + '" fill="#0b2c47" stroke="none">S</text></g>';
+    if (kind === 'cam') return '<g transform="translate(' + x + ',' + y + ')"><circle r="' + (0.3 * s) + '" ' + g + '/><path d="M' + (-0.16 * s) + ',' + (0.1 * s) + ' L' + (0.16 * s) + ',' + (0.1 * s) + ' L0,' + (-0.14 * s) + ' Z" ' + g + '/></g>';
+    return '<g transform="translate(' + x + ',' + y + ')"><rect x="' + (-0.24 * s) + '" y="' + (-0.24 * s) + '" width="' + (0.48 * s) + '" height="' + (0.48 * s) + '" ' + g + '/><text y="' + (0.11 * s) + '" text-anchor="middle" font-size="' + (0.3 * s) + '" fill="#0b2c47" stroke="none">D</text></g>';
+  }
+
+  function svgPlan(state, opt) {
+    var rooms = roomsOf(state);
+    if (!rooms.length) return { svg: '', rooms: 0, totals: null };
+    var packed = pack(rooms, 60);
+    var maxX = 0, maxY = 0;
+    packed.forEach(function (p) {
+      if (p.x + p.r.L > maxX) maxX = p.x + p.r.L;
+      if (p.y + p.r.W > maxY) maxY = p.y + p.r.W;
+    });
+    var W = 1000, pad = 24, tbH = 96;
+    var scale = Math.min((W - pad * 2) / Math.max(1, maxX), 14);
+    var Hh = maxY * scale + pad * 2 + tbH;
+    var s = scale;
+    var parts = [];
+    var totals = { lights: 0, socks: 0, det: 0, cam: 0, data: 0, A: 0 };
+    packed.forEach(function (p) {
+      var r = p.r, c = counts(r);
+      totals.lights += c.lights; totals.socks += c.socks; totals.det += c.det;
+      totals.cam += c.cam; totals.data += c.data; totals.A += c.A;
+      var X = pad + p.x * s, Y = pad + p.y * s, RW = r.L * s, RH = r.W * s;
+      parts.push('<rect x="' + X + '" y="' + Y + '" width="' + RW + '" height="' + RH + '" fill="#f4f8fb" stroke="#0b2c47" stroke-width="1.6"/>');
+      parts.push('<text x="' + (X + 6) + '" y="' + (Y + 15) + '" font-size="12" fill="#0b2c47" font-weight="600">' + esc(r.name || '—') + '</text>');
+      parts.push('<text x="' + (X + 6) + '" y="' + (Y + 29) + '" font-size="10" fill="#5b6b7a">' + (c.act.ar) + ' · ' + c.A.toFixed(1) + ' m²</text>');
+      // إنارة: شبكة
+      if (opt.light && c.lights) {
+        var nx = Math.max(1, Math.round(Math.sqrt(c.lights * r.L / r.W)));
+        var ny = Math.max(1, Math.ceil(c.lights / nx)), n = 0;
+        for (var i = 0; i < nx && n < c.lights; i++) {
+          for (var j = 0; j < ny && n < c.lights; j++) {
+            parts.push(sym('light', X + RW * (i + 0.5) / nx, Y + RH * (j + 0.5) / ny, s * 0.55));
+            n++;
+          }
+        }
+      }
+      // برايز على الحيطة السفلية
+      if (opt.socket && c.socks) {
+        for (var k = 0; k < c.socks; k++) {
+          parts.push(sym('socket', X + RW * (k + 0.5) / c.socks, Y + RH - 10, s * 0.5));
+        }
+      }
+      // كواشف
+      if (opt.fire && c.det) {
+        var dn = c.det, dcols = Math.max(1, Math.round(Math.sqrt(dn * r.L / r.W))), d = 0;
+        var drows = Math.max(1, Math.ceil(dn / dcols));
+        for (var a = 0; a < dcols && d < dn; a++) {
+          for (var b = 0; b < drows && d < dn; b++) {
+            parts.push(sym('det', X + RW * (a + 0.5) / dcols, Y + RH * (b + 0.5) / drows, s * 0.5));
+            d++;
+          }
+        }
+      }
+      // كاميرا في الركن
+      if (opt.cctv && c.cam) parts.push(sym('cam', X + RW - 14, Y + 16, s * 0.5));
+      // داتا على الحيطة العلوية
+      if (opt.data && c.data) {
+        for (var m = 0; m < c.data; m++) parts.push(sym('data', X + RW * (m + 0.5) / c.data, Y + 12, s * 0.42));
+      }
+    });
+    // بلوك عنوان
+    var ty = pad + maxY * s + 16;
+    parts.push('<rect x="' + pad + '" y="' + ty + '" width="' + (W - pad * 2) + '" height="' + (tbH - 24) + '" fill="none" stroke="#0b2c47" stroke-width="1.2"/>');
+    var proj = (state.project && state.project.name) || 'مشروع';
+    parts.push('<text x="' + (W - pad - 10) + '" y="' + (ty + 24) + '" text-anchor="end" font-size="15" font-weight="700" fill="#0b2c47">' + esc(proj) + ' — رسمة توزيع توضيحية</text>');
+    parts.push('<text x="' + (W - pad - 10) + '" y="' + (ty + 44) + '" text-anchor="end" font-size="11" fill="#5b6b7a">' + totals.A.toFixed(1) + ' m² · ' + rooms.length + ' غرفة · مقياس تقريبي · توضيحية مش تنفيذية</text>');
+    parts.push('<text x="' + (W - pad - 10) + '" y="' + (ty + 62) + '" text-anchor="end" font-size="11" fill="#5b6b7a">إنارة ' + totals.lights + ' · برايز ' + totals.socks + ' · كواشف ' + totals.det + ' · كاميرات ' + totals.cam + ' · داتا ' + totals.data + '</text>');
+    var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + W + '" height="' + Hh + '" viewBox="0 0 ' + W + ' ' + Hh + '"><rect width="100%" height="100%" fill="#fff"/>' + parts.join('') + '</svg>';
+    return { svg: svg, rooms: rooms.length, totals: totals, w: W, h: Hh };
+  }
+
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+
+  function render(host, state, lang, H) {
+    if (!host) return;
+    var tt = H.tt, save = H.save, rerender = H.rerender;
+    state.mech = state.mech || {}; state.mech.rooms = state.mech.rooms || [];
+    var rooms = state.mech.rooms;
+    if (!state.layout) state.layout = { light: true, socket: true, fire: true, cctv: true, data: true };
+
+    var rows = rooms.map(function (r, i) {
+      var act = r.act || guess(r.name);
+      var opts = KEYS.map(function (k) { return '<option value="' + k + '"' + (k === act ? ' selected' : '') + '>' + ACT[k].ar + '</option>'; }).join('');
+      var A = ((parseFloat(r.L) || 0) * (parseFloat(r.W) || 0)).toFixed(1);
+      return '<tr data-ri="' + i + '">' +
+        '<td><input class="inp" data-f="name" value="' + esc(r.name || '') + '"></td>' +
+        '<td><select class="inp" data-f="act">' + opts + '</select></td>' +
+        '<td><input class="inp num" type="number" min="0.5" step="0.1" data-f="L" value="' + (parseFloat(r.L) || '') + '"></td>' +
+        '<td><input class="inp num" type="number" min="0.5" step="0.1" data-f="W" value="' + (parseFloat(r.W) || '') + '"></td>' +
+        '<td class="ltr">' + A + '</td>' +
+        '<td><button class="btn" data-del="' + i + '" type="button">حذف</button></td></tr>';
+    }).join('');
+
+    host.innerHTML =
+      '<div class="card"><div class="card-head"><h2>الأوض — الإدخال أوضة أوضة</h2><div class="spacer"></div>' +
+      '<button class="btn solid" id="ly-add" type="button">+ أضف أوضة</button></div>' +
+      '<div class="card-body"><div class="tablewrap"><table class="res"><thead><tr><th>اسم الأوضة</th><th>النشاط</th><th>الطول م</th><th>العرض م</th><th>المساحة م²</th><th></th></tr></thead><tbody id="ly-rows">' +
+      (rows || '<tr><td colspan="6" class="sub">مفيش أوض لسه — اضغط «أضف أوضة» أو استورد DXF/CSV من تبويب «مشروع».</td></tr>') +
+      '</tbody></table></div>' +
+      '<p class="sub">الحساب والكميات بتتجمع من الأوض دي. أي تعديل هنا بيتحدّث في الإنارة والبرايز والحريق والكاميرات والداتا والكميات.</p></div></div>' +
+      '<div class="card"><div class="card-head"><h2>رسمة توزيع توضيحية</h2><div class="spacer"></div>' +
+      '<button class="btn" id="ly-png" type="button">PNG</button> <button class="btn" id="ly-pdf" type="button">PDF</button> <button class="btn" id="ly-svg" type="button">SVG</button></div>' +
+      '<div class="card-body"><div class="qgrid" style="margin-bottom:8px">' +
+      ['light', 'socket', 'fire', 'cctv', 'data'].map(function (k) {
+        var lbl = { light: 'إنارة', socket: 'برايز', fire: 'كواشف', cctv: 'كاميرات', data: 'داتا' }[k];
+        return '<label class="chk2"><input type="checkbox" data-sys="' + k + '"' + (state.layout[k] ? ' checked' : '') + '><span>' + lbl + '</span></label>';
+      }).join('') + '</div>' +
+      '<div id="ly-canvas" style="overflow:auto;border:1px solid #dbe6ef;border-radius:10px;background:#fff"></div></div></div>';
+
+    var plan = svgPlan(state, state.layout);
+    var cv = document.getElementById('ly-canvas');
+    if (cv) cv.innerHTML = plan.svg || '<p class="sub" style="padding:12px">ضيف أوضة واحدة على الأقل (طول وعرض) عشان تظهر الرسمة.</p>';
+
+    var addBtn = document.getElementById('ly-add');
+    if (addBtn) addBtn.addEventListener('click', function () {
+      rooms.push({ name: 'أوضة ' + (rooms.length + 1), act: 'office', L: 4, W: 3.5, H: 2.8 });
+      save(); rerender();
+    });
+
+    host.querySelectorAll('[data-del]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var i = parseInt(b.getAttribute('data-del'), 10);
+        rooms.splice(i, 1); save(); rerender();
+      });
+    });
+    host.querySelectorAll('#ly-rows input, #ly-rows select').forEach(function (el) {
+      el.addEventListener('change', function () {
+        var tr = el.closest('tr'), i = parseInt(tr.getAttribute('data-ri'), 10), f = el.getAttribute('data-f');
+        if (!rooms[i]) return;
+        if (f === 'L' || f === 'W') rooms[i][f] = parseFloat(el.value) || 0;
+        else rooms[i][f] = el.value;
+        if (f === 'name' && !rooms[i].act) rooms[i].act = guess(el.value);
+        save(); rerender();
+      });
+    });
+    host.querySelectorAll('[data-sys]').forEach(function (el) {
+      el.addEventListener('change', function () {
+        state.layout[el.getAttribute('data-sys')] = el.checked; save(); rerender();
+      });
+    });
+
+    function dl(name, blob) {
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = name; a.click();
+    }
+    var bSvg = document.getElementById('ly-svg');
+    if (bSvg) bSvg.addEventListener('click', function () {
+      if (!plan.svg) return; dl('layout.svg', new Blob([plan.svg], { type: 'image/svg+xml' }));
+    });
+    var bPng = document.getElementById('ly-png');
+    if (bPng) bPng.addEventListener('click', function () {
+      if (!plan.svg) return;
+      var img = new Image();
+      var svg64 = 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(plan.svg)));
+      img.onload = function () {
+        var c = document.createElement('canvas'); c.width = plan.w * 2; c.height = plan.h * 2;
+        var ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+        ctx.drawImage(img, 0, 0, c.width, c.height);
+        c.toBlob(function (b) { dl('layout.png', b); });
+      };
+      img.src = svg64;
+    });
+    var bPdf = document.getElementById('ly-pdf');
+    if (bPdf) bPdf.addEventListener('click', function () {
+      if (!plan.svg) return;
+      var w = window.open('', '_blank');
+      if (!w) return;
+      w.document.write('<html dir="rtl"><head><title>رسمة توزيع</title><style>@page{size:A3 landscape;margin:8mm}body{margin:0}svg{width:100%;height:auto}</style></head><body>' + plan.svg + '</body></html>');
+      w.document.close();
+      setTimeout(function () { w.focus(); w.print(); }, 400);
+    });
+  }
+
+  root.SLD_LAYOUT = { render: render, counts: counts, guess: guess, ACT: ACT };
 })(typeof window !== 'undefined' ? window : this);
 
 /* BOQ حيّ: كل بند بيترصد من مصدره (الغرف/الأحمال/الكابلات/الدكت/الأجهزة) وبيتحدث لوحده مع أي تغيير */
@@ -7109,6 +7356,7 @@ window.SLD_AUTO_LSP = ";;; =====================================================
       tabQuick: 'حاسبة سريعة',
       codeChanged: 'اتغير الكود — النتائج اتحدّثت',
       tabMech: 'ميكانيكا',
+      tabLayout: 'رسمة توزيع',
       tabDemand: 'تقدير الأحمال',
       tabProject: 'مشروع',
       tabPartial: 'حساب جزئي',
@@ -7286,6 +7534,7 @@ window.SLD_AUTO_LSP = ";;; =====================================================
       tabQuick: 'Quick',
       codeChanged: 'Code changed - results updated',
       tabMech: 'Mechanical',
+      tabLayout: 'Layout plan',
       tabDemand: 'Load estimate',
       tabProject: 'Project',
       tabPartial: 'Partial calc',
@@ -7474,7 +7723,7 @@ window.SLD_AUTO_LSP = ";;; =====================================================
   var sub = 'quick';
   var SECTIONS = {
     general: ['project', 'partial', 'design', 'boqtab', 'docs', 'codes', 'guide'],
-    elec: ['lighting', 'sockets', 'cables', 'panels', 'earthing', 'sld', 'lowc', 'lcfa', 'lccctv', 'lcdata', 'lcpa', 'demand', 'boqE'],
+    elec: ['lighting', 'sockets', 'cables', 'panels', 'earthing', 'sld', 'lowc', 'lcfa', 'lccctv', 'lcdata', 'lcpa', 'layout', 'demand', 'boqE'],
     mech: ['load', 'hvac', 'plumb', 'air', 'units', 'fire', 'boqM']
   };
   var ELEC_SUB = { cables: 'quick', panels: 'panels', sld: 'sld', lowc: 'lowc', lcfa: 'lcfa', lccctv: 'lccctv', lcdata: 'lcdata', lcpa: 'lcpa' };
@@ -7595,7 +7844,7 @@ window.SLD_AUTO_LSP = ";;; =====================================================
     }
     var topMap = { project: 'tabProject', partial: 'tabPartial', design: 'tabDesign', boqtab: 'tabBoqMain', docs: 'tabDocs', codes: 'tabCodes', guide: 'tabGuide',
       lighting: 'tabLighting', sockets: 'tabSockets', cables: 'tabCables', panels: 'tabPanels', earthing: 'tabEarthing', sld: 'tabSldTop', lowc: 'tabLowcTop', lcfa: 'tabLcFa', lccctv: 'tabLcCctv', lcdata: 'tabLcData', lcpa: 'tabLcPa',
-      demand: 'tabDemand', takeoff: 'tabTakeoff', boqE: 'tabBoqElec',
+      layout: 'tabLayout', demand: 'tabDemand', takeoff: 'tabTakeoff', boqE: 'tabBoqElec',
       load: 'tabCooling', hvac: 'tabDuct', plumb: 'tabPlumb', air: 'tabVent', units: 'tabUnits', fire: 'tabFire', boqM: 'tabBoqMech' };
     var tabs = document.querySelectorAll('.tabs:not(.subtabs) button');
     for (var i = 0; i < tabs.length; i++) {
@@ -7626,6 +7875,7 @@ window.SLD_AUTO_LSP = ";;; =====================================================
     show('view-light', tab === 'lighting');
     show('view-sockets', tab === 'sockets');
     show('view-earth', tab === 'earthing');
+    show('view-layout', tab === 'layout');
     show('view-demand', tab === 'demand');
     show('view-boqtab', tab === 'boqtab' || tab === 'boqE' || tab === 'boqM');
     show('view-design', tab === 'design');
@@ -8133,6 +8383,12 @@ window.SLD_AUTO_LSP = ";;; =====================================================
     state.boq = state.boq || {};
     state.boq.sec = tab === 'boqE' ? 'E' : (tab === 'boqM' ? 'M' : 'all');
     window.SLD_BOQ.render(host, state, lang, { tt: tt, esc: esc, save: save, rerender: renderAll }, computed);
+  }
+
+  function renderLayout() {
+    var host = document.getElementById('layoutHost');
+    if (!host || !window.SLD_LAYOUT) return;
+    window.SLD_LAYOUT.render(host, state, lang, { tt: tt, esc: esc, save: save, rerender: renderAll });
   }
 
   function renderDemand() {
@@ -9179,6 +9435,7 @@ window.SLD_AUTO_LSP = ";;; =====================================================
     renderQuick();
     renderMech();
     renderDemand();
+    renderLayout();
     renderBoqTab();
     renderDesign();
     renderProject();
@@ -9239,6 +9496,7 @@ window.SLD_AUTO_LSP = ";;; =====================================================
       try {
       renderShell();
       if (MECH_TAB[tab]) renderMech();
+    if (tab === 'layout') renderLayout();
     if (tab === 'demand') renderDemand();
     if (tab === 'boqtab' || tab === 'boqE' || tab === 'boqM') renderBoqTab();
     if (tab === 'design') renderDesign();
