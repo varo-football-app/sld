@@ -5,7 +5,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="build" content="12231155">
+<meta name="build" content="12231158">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b2c47">
 <meta name="description" content="أداة MEP: حساب الأحمال والكابلات والقواطع، رسم Single Line Diagram، ميكانيكا (تكييف/سباكة/حريق)، أنظمة ضعيفة، وحصر وكميات.">
@@ -2508,6 +2508,10 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
 
   function render(host, state, lang, H) {
     var tt = H.tt, esc = H.esc;
+    /* المساحة بتتاخد من غرف المشروع المستوردة لو موجودة (مصدر واحد) */
+    var projRooms = (state.mech && state.mech.rooms) || [];
+    var projArea = 0;
+    projRooms.forEach(function (r) { projArea += (parseFloat(r.area) || (parseFloat(r.L) || 0) * (parseFloat(r.W) || 0)); });
     if (!state.demand) state.demand = defaults();
     var d = state.demand;
     if (!state.mech.rooms) state.mech.rooms = [];
@@ -2518,6 +2522,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
       state.mech.rooms.forEach(function (r) { a += r.L * r.W; });
       d.area = Math.round(a) || 200;
     }
+    if (projArea > 0 && (!d.area || d.area === 0)) d.area = Math.round(projArea);
     var c = compute(d, roomsTr);
 
     var code = window.SLD_CALC && window.SLD_CALC.byId ? window.SLD_CALC.byId(d.code) : null;
@@ -2564,7 +2569,9 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
       '<label class="f"><span>' + tt('طول المغذي الرئيسي م', 'Main feeder length m') + '</span><input id="dm-len" type="number" min="1" step="5" value="' + d.lengthM + '"></label>' +
       '<label class="f"><span>' + tt('الكود', 'Code') + '</span><select id="dm-code">' + ((window.SLD_CODES && window.SLD_CODES.CODES) ? window.SLD_CODES.CODES.map(function (x) { return '<option value="' + x.id + '"' + (d.code === x.id ? ' selected' : '') + '>' + esc(x.name || x.id) + '</option>'; }).join('') : '') + '</select></label>' +
       '</div>' +
-      '<p class="sub">' + tt('المساحة بتتقرأ من الغرف المستخرجة من الرسمة (تبويب حصر) لو موجودة؛ أو أدخلها يدوي.', 'Area comes from the rooms extracted in the take-off tab when available; otherwise enter it.') + '</p>' +
+      '<p class="sub">' + (projArea > 0
+        ? tt('المساحة محسوبة من ', 'Area taken from ') + projRooms.length + tt(' غرفة مستوردة من الأوتوكاد = ', ' imported rooms = ') + '<span class="ltr">' + Math.round(projArea) + ' m²</span>' + tt(' (تعديلها يدوي متاح فوق).', ' (manual override above).')
+        : tt('مفيش غرف مستوردة — استورد DXF/CSV من «مشروع» أو أدخل المساحة يدوي.', 'No imported rooms - import DXF/CSV from the project tab or enter the area manually.')) + '</p>' +
       '</div></div>' +
       '<div class="card"><div class="card-head"><h2>' + tt('الحمل المتصل ومعاملات الطلب', 'Connected load and demand factors') + ' — ' + esc(c.cf.name) + '</h2><div class="spacer"></div>' +
       '<label class="chk2"><input type="checkbox" id="dm-auto"' + (d.autoFactors ? ' checked' : '') + '><span>' + tt('معاملات الكود', 'Code factors') + '</span></label></div>' +
