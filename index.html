@@ -5,7 +5,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="build" content="12231032">
+<meta name="build" content="12231035">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b2c47">
 <meta name="description" content="أداة MEP: حساب الأحمال والكابلات والقواطع، رسم Single Line Diagram، ميكانيكا (تكييف/سباكة/حريق)، أنظمة ضعيفة، وحصر وكميات.">
@@ -548,6 +548,28 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
 .svgwrap{overflow:auto;border:1px solid var(--line,#e3e7ee);border-radius:8px;background:#fff;margin:8px 0 12px}
 .svgwrap svg{display:block;max-width:none;margin:0 auto}
 td.note{font-size:11px;color:#5b6675;line-height:1.5}
+
+/* SLD Studio */
+.studio{background:#0b1726;border-radius:12px;padding:10px;margin-bottom:14px;color:#dff0ff}
+.studio-top{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.studio-title b{font-size:14px;color:#fff}
+.studio-title .sub{display:block;font-size:11px;color:#7fa8c6}
+.studio-btns{display:flex;gap:6px;flex-wrap:wrap}
+.studio-btns .btn.sm{padding:4px 10px;font-size:11px;background:#17334d;color:#cfe6f8;border:1px solid #2b5a80;border-radius:6px}
+.studio-body{display:flex;gap:10px;align-items:stretch}
+.studio-tree{width:260px;flex:0 0 260px;background:#0e2033;border:1px solid #1d3b57;border-radius:10px;padding:8px;overflow:auto;max-height:520px}
+.studio-tree h4{margin:4px 0 6px;font-size:12px;color:#8fc6ee}
+.tree-box{display:grid;gap:4px;margin-bottom:8px}
+.tree-item{display:flex;justify-content:space-between;font-size:11px;background:#122a41;border:1px solid #1d3b57;border-radius:6px;padding:4px 8px;color:#cfe3f5}
+.studio-tree .res.mini td,.studio-tree .res.mini th{font-size:10px;padding:3px 4px}
+.studio-canvas{flex:1 1 auto;overflow:auto;background:#0b1726;border:1px solid #1d3b57;border-radius:10px;max-height:520px}
+.studio-svg{display:block}
+.studio-log{margin-top:8px;background:#0e2033;border:1px solid #1d3b57;border-radius:10px;padding:6px 10px}
+.log-bar{display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:#9fd0ef}
+.log-bar b{color:#fff}
+.studio-log .res td,.studio-log .res th{font-size:10px;padding:3px 4px}
+.studio-log .howto{color:#cfe3f5}
+@media(max-width:760px){.studio-body{flex-direction:column}.studio-tree{width:auto;flex:auto;max-height:none}.studio-canvas{max-height:380px}}
 </style>
 </head>
 <body>
@@ -636,6 +658,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
       <p class="disclaimer" id="disclaimerResults"></p>
     </section>
     <section id="view-sld" hidden>
+      <div id="studioHost"></div>
       <div id="sldInHost"></div>
       <div class="card">
         <div class="card-head">
@@ -4584,6 +4607,199 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
   root.SLD_LCSYS = { render: render, SYS: SYS, C: C };
 })(typeof window !== 'undefined' ? window : this);
 
+/* SLD Studio: كانفس غامق بشبكة، بلوكات لوحات بتاجات، باص بارات، مغذيات بليدچنز،
+   سريان متحرك، بانية شجرة على الشمال، سجل أخطاء/تحذيرات بمعادلاته، وتصدير SVG/DXF/CSV. */
+(function (root) {
+  function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function n(v, d) { var x = parseFloat(v); return isFinite(x) ? x : (d || 0); }
+  function r1(v) { return Math.round(v * 10) / 10; }
+
+  function panelsOf(node, out, depth) {
+    out = out || []; depth = depth || 0;
+    if (!node) return out;
+    out.push({ node: node, depth: depth });
+    (node.children || []).forEach(function (c) { if (c.type === 'panel') panelsOf(c, out, depth + 1); });
+    return out;
+  }
+
+  /* تخطيط: الجذر فوق، واللوحات الفرعية في صفوف حسب العمق */
+  function layout(list) {
+    var byDepth = {};
+    list.forEach(function (p) { (byDepth[p.depth] = byDepth[p.depth] || []).push(p); });
+    var pos = {}, BW = 190, BH = 96, GAPX = 56, GAPY = 150, PAD = 40;
+    var maxRow = 1;
+    Object.keys(byDepth).forEach(function (d) { maxRow = Math.max(maxRow, byDepth[d].length); });
+    var W = PAD * 2 + maxRow * BW + (maxRow - 1) * GAPX;
+    Object.keys(byDepth).forEach(function (d) {
+      var row = byDepth[d];
+      var rowW = row.length * BW + (row.length - 1) * GAPX;
+      var x0 = (W - rowW) / 2;
+      row.forEach(function (p, i) {
+        pos[p.node.id] = { x: x0 + i * (BW + GAPX), y: PAD + (+d) * GAPY, w: BW, h: BH };
+      });
+    });
+    var H = PAD * 2 + (Object.keys(byDepth).length) * GAPY + BH;
+    return { pos: pos, W: Math.max(W, 640), H: Math.max(H, 320), BW: BW, BH: BH };
+  }
+
+  function block(p, r, tag, dark) {
+    var o = p.pos, x = o.x, y = o.y, w = o.w, h = o.h;
+    var s = [];
+    s.push('<g class="sld-blk">');
+    s.push('<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="8" fill="#12233a" stroke="#3d7ebd" stroke-width="1.4"/>');
+    s.push('<rect x="' + x + '" y="' + y + '" width="' + w + '" height="22" rx="8" fill="#1b3a5c"/>');
+    s.push('<text x="' + (x + 10) + '" y="' + (y + 15) + '" font-size="11" fill="#dff0ff" direction="ltr">' + esc(tag) + '</text>');
+    s.push('<text x="' + (x + w - 10) + '" y="' + (y + 15) + '" font-size="10" fill="#8fc6ee" text-anchor="end" direction="ltr">' + esc(r ? (r.breaker || '—') + 'A' : '—') + '</text>');
+    s.push('<text x="' + (x + 10) + '" y="' + (y + 38) + '" font-size="10" fill="#cfe3f5">' + esc((p.node.name || '').slice(0, 22)) + '</text>');
+    s.push('<text x="' + (x + 10) + '" y="' + (y + 55) + '" font-size="9" fill="#8fb8d8" direction="ltr">' + (r ? r1(r.dkw) + ' kW · ' + r1(r.ib) + ' A' : '') + '</text>');
+    /* باص بار داخل البلوك */
+    s.push('<rect x="' + (x + 10) + '" y="' + (y + 66) + '" width="' + (w - 20) + '" height="6" rx="3" fill="#e8b23a"/>');
+    s.push('<text x="' + (x + 10) + '" y="' + (y + 88) + '" font-size="8" fill="#7fa8c6" direction="ltr">' + (r ? esc(r.cableShort || r.cable || '') : '') + '</text>');
+    s.push('</g>');
+    return s.join('');
+  }
+
+  function feeder(a, b, r) {
+    var x1 = a.x + a.w / 2, y1 = a.y + a.h, x2 = b.x + b.w / 2, y2 = b.y;
+    var my = (y1 + y2) / 2;
+    var d = 'M' + x1 + ' ' + y1 + ' L' + x1 + ' ' + my + ' L' + x2 + ' ' + my + ' L' + x2 + ' ' + y2;
+    var s = [];
+    s.push('<path class="sld-flow" d="' + d + '" fill="none" stroke="#38bdf8" stroke-width="2" stroke-dasharray="7 7"/>');
+    s.push('<path d="' + d + '" fill="none" stroke="#1e5b86" stroke-width="6" opacity=".35"/>');
+    var lx = (x1 + x2) / 2, ly = my - 6;
+    if (r) {
+      s.push('<text x="' + lx + '" y="' + ly + '" font-size="8" fill="#9fd0ef" text-anchor="middle" direction="ltr">' +
+        esc((r.cableShort || '') + ' @' + r1(r.lengthM) + 'm · ' + (r.phases === 3 ? '0.4kV' : '0.23kV') + ' · PF ' + (r.pf ? r.pf.toFixed(2) : '—')) + '</text>');
+      s.push('<text x="' + lx + '" y="' + (ly + 11) + '" font-size="8" fill="#f0c05a" text-anchor="middle" direction="ltr">' +
+        esc((r.breaker || '') + 'A/' + (r.phases === 3 ? '4P' : '2P') + ' · Vd ' + r1(r.vdPct) + '%') + '</text>');
+    }
+    return s.join('');
+  }
+
+  function tagOf(name, i) {
+    var s = String(name || '').toUpperCase().replace(/[^A-Z0-9 ]/g, '').trim();
+    var w = s.split(/\s+/).filter(Boolean);
+    if (!w.length) return 'DB' + (i + 1);
+    if (w.length === 1) return w[0].slice(0, 6) + '-' + (i + 1);
+    return w[0].slice(0, 4) + '-' + w[1].slice(0, 4);
+  }
+
+  function render(host, state, computed, hooks) {
+    if (!host) return;
+    var list = panelsOf(state.root, [], 0);
+    var L = layout(list);
+    var byId = (computed && computed.byId) || {};
+    var svg = [];
+    svg.push('<defs><style>.sld-flow{animation:dash 1.1s linear infinite}@keyframes dash{to{stroke-dashoffset:-28}}</style></defs>');
+    svg.push('<rect x="0" y="0" width="' + L.W + '" height="' + L.H + '" fill="#0b1726"/>');
+    /* شبكة */
+    var g = [];
+    for (var gx = 0; gx < L.W; gx += 24) g.push('<line x1="' + gx + '" y1="0" x2="' + gx + '" y2="' + L.H + '" stroke="#12283f" stroke-width="1"/>');
+    for (var gy = 0; gy < L.H; gy += 24) g.push('<line x1="0" y1="' + gy + '" x2="' + L.W + '" y2="' + gy + '" stroke="#12283f" stroke-width="1"/>');
+    svg.push(g.join(''));
+    /* مغذيات */
+    list.forEach(function (p) {
+      var par = null;
+      for (var i = 0; i < list.length; i++) if ((list[i].node.children || []).some(function (c) { return c.id === p.node.id; })) { par = list[i]; break; }
+      if (par) svg.push(feeder(L.pos[par.node.id], L.pos[p.node.id], byId[p.node.id]));
+    });
+    /* بلوكات */
+    list.forEach(function (p, i) { svg.push(block({ pos: L.pos[p.node.id], node: p.node }, byId[p.node.id], tagOf(p.node.name, i))); });
+
+    var canvas = '<svg id="studioSvg" class="studio-svg" viewBox="0 0 ' + L.W + ' ' + L.H + '" width="' + L.W + '" height="' + L.H + '">' + svg.join('') + '</svg>';
+
+    var rows = (computed && computed.rows) || [];
+    var warn = rows.filter(function (r) { return r.status !== 'ok'; });
+    var trips = 0, alarms = warn.length, events = rows.length;
+
+    var net = list.map(function (p, i) {
+      var r = byId[p.node.id] || {};
+      return '<tr><td><span class="ltr">' + esc(tagOf(p.node.name, i)) + '</span></td><td>' + esc(p.node.name || '') + '</td>' +
+        '<td class="num"><span class="ltr">' + (r.breaker || '—') + '</span></td>' +
+        '<td class="num"><span class="ltr">' + r1(r.dkw || 0) + '</span></td></tr>';
+    }).join('');
+
+    var logRows = rows.slice(0, 40).map(function (r) {
+      return '<tr><td>' + esc(r.name || '') + '</td><td class="num"><span class="ltr">' + r1(r.ib) + ' A</span></td>' +
+        '<td class="num"><span class="ltr">' + (r.breaker || '—') + ' A</span></td>' +
+        '<td class="num"><span class="ltr">' + r1(r.iz || 0) + ' A</span></td>' +
+        '<td class="num"><span class="ltr">' + r1(r.vdPct) + ' %</span></td>' +
+        '<td><span class="pill">' + (r.status === 'ok' ? 'OK' : 'تحذير') + '</span></td>' +
+        '<td class="note" dir="ltr">Ib=' + r1(r.ib) + ' ≤ In=' + (r.breaker || '—') + ' ≤ Iz=' + r1(r.iz || 0) + '</td></tr>';
+    }).join('');
+
+    host.innerHTML =
+      '<div class="studio">' +
+      '<div class="studio-top">' +
+      '<div class="studio-title"><b>SLD Studio</b><span class="sub">' + esc(state.project && state.project.name ? state.project.name : 'مشروع بدون اسم') + '</span></div>' +
+      '<div class="studio-btns">' +
+      '<button class="btn sm" type="button" id="stSvg">تحميل SVG</button>' +
+      '<button class="btn sm" type="button" id="stDxf">تصدير DXF</button>' +
+      '<button class="btn sm" type="button" id="stCsv">جدول المغذيات CSV</button>' +
+      '<button class="btn sm" type="button" id="stFit">ملاءمة الشاشة</button>' +
+      '</div></div>' +
+      '<div class="studio-body">' +
+      '<aside class="studio-tree">' +
+      '<h4>الشجرة</h4>' +
+      '<div class="tree-box"><div class="tree-item"><span>المصدر</span><b>' + (computed && computed.total ? r1(computed.total.kw) + ' kW' : '—') + '</b></div>' +
+      '<div class="tree-item"><span>اللوحة الرئيسية</span><b>' + esc(state.root.name || 'MDB') + '</b></div>' +
+      '<div class="tree-item"><span>اللوحات الفرعية</span><b>' + (list.length - 1) + '</b></div>' +
+      '<div class="tree-item"><span>الدوائر</span><b>' + rows.filter(function (r) { return r.type === 'load'; }).length + '</b></div></div>' +
+      '<h4>شبكة اللوحات</h4>' +
+      '<div class="tablewrap"><table class="res mini"><thead><tr><th>Tag</th><th>اللوحة</th><th>A</th><th>kW</th></tr></thead><tbody>' + net + '</tbody></table></div>' +
+      '</aside>' +
+      '<div class="studio-canvas" id="studioCanvas">' + canvas + '</div>' +
+      '</div>' +
+      '<div class="studio-log">' +
+      '<div class="log-bar"><span>Trips <b class="ltr">' + trips + '</b></span><span>Alarms <b class="ltr">' + alarms + '</b></span>' +
+      '<span>Events <b class="ltr">' + events + '</b></span><span>Warnings <b class="ltr">' + warn.length + '</b></span></div>' +
+      '<details class="howto"><summary>سجل التشخيص والمعادلات</summary><div class="tablewrap"><table class="res"><thead><tr>' +
+      '<th>الدائرة</th><th>Ib</th><th>In</th><th>Iz</th><th>Vd</th><th>الحالة</th><th>المعادلة</th></tr></thead><tbody>' + logRows + '</tbody></table></div>' +
+      '<p class="sub">Ib = تيار التصميم بعد معامل الطلب · In = القاطع المختار · Iz = تيار الكابل بعد معاملات الحرارة والتجميع · Vd = هبوط الجهد التراكمي. الشرط: Ib ≤ In ≤ Iz و Vd داخل الحد.</p>' +
+      '</details></div></div>';
+
+    var sv = document.getElementById('stSvg');
+    if (sv) sv.addEventListener('click', function () {
+      var el = document.getElementById('studioSvg');
+      if (!el) return;
+      var blob = new Blob([el.outerHTML], { type: 'image/svg+xml;charset=utf-8' });
+      var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'sld-studio.svg'; a.click();
+    });
+    var dx = document.getElementById('stDxf');
+    if (dx) dx.addEventListener('click', function () {
+      if (root.SLD_DXF && root.SLD_DXF.fromStudio) {
+        try { root.SLD_DXF.fromStudio(list, L, byId, tagOf); return; } catch (e) {}
+      }
+      /* DXF مبسط: بلوكات + خطوط المغذيات */
+      var out = ['0', 'SECTION', '2', 'ENTITIES'];
+      list.forEach(function (p, i) {
+        var o = L.pos[p.node.id];
+        out.push('0', 'LINE', '8', 'PANELS', '10', String(o.x), '20', String(-o.y), '11', String(o.x + o.w), '21', String(-o.y));
+        out.push('0', 'LINE', '8', 'PANELS', '10', String(o.x), '20', String(-(o.y + o.h)), '11', String(o.x + o.w), '21', String(-(o.y + o.h)));
+        out.push('0', 'TEXT', '8', 'TAGS', '10', String(o.x + 4), '20', String(-(o.y + 14)), '40', '2.5', '1', tagOf(p.node.name, i));
+      });
+      out.push('0', 'ENDSEC', '0', 'EOF');
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([out.join('\n')], { type: 'application/dxf' }));
+      a.download = 'sld-studio.dxf'; a.click();
+    });
+    var cs = document.getElementById('stCsv');
+    if (cs) cs.addEventListener('click', function () {
+      var out = [['Tag', 'Panel', 'Breaker A', 'kW', 'Ib A', 'Cable', 'Length m', 'Vd %']];
+      list.forEach(function (p, i) {
+        var r = byId[p.node.id] || {};
+        out.push([tagOf(p.node.name, i), p.node.name || '', r.breaker || '', r1(r.dkw || 0), r1(r.ib || 0), r.cableShort || r.cable || '', r1(r.lengthM || 0), r1(r.vdPct || 0)]);
+      });
+      var text = out.map(function (r) { return r.map(function (x) { return '"' + String(x).replace(/"/g, '""') + '"'; }).join(','); }).join('\r\n');
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob(['\ufeff' + text], { type: 'text/csv;charset=utf-8' }));
+      a.download = 'feeders.csv'; a.click();
+    });
+  }
+
+  root.SLD_STUDIO = { render: render, panelsOf: panelsOf };
+})(typeof window !== 'undefined' ? window : this);
+
 /* مسار واحد: مدخلات المبنى → غرف → دوائر ولوحات → كابلات وقواطع → ملخص */
 (function (root) {
   function n(v, d) { var x = parseFloat(v); return isFinite(x) ? x : (d || 0); }
@@ -6349,6 +6565,13 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
     catch (e) { h.innerHTML = '<pre>ERR ' + (e && e.message) + '</pre>'; }
   }
 
+  function renderStudio() {
+    var h = document.getElementById('studioHost');
+    if (!h || !window.SLD_STUDIO) return;
+    try { SLD_STUDIO.render(h, state, computed, { save: save, rerender: renderAll }); }
+    catch (e) { h.innerHTML = '<pre>ERR studio ' + (e && e.message) + '</pre>'; }
+  }
+
   function renderLcSys() {
     var h = document.getElementById('lcSysHost');
     if (!h || !window.SLD_LCSYS) return;
@@ -7712,6 +7935,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
     renderUpload();
     renderLowc();
     renderLcSys();
+    renderStudio();
     renderCodes();
     renderGuide();
     refresh();
