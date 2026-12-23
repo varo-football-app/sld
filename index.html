@@ -5,7 +5,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="build" content="12231320">
+<meta name="build" content="12231322">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b2c47">
 <meta name="description" content="أداة MEP: حساب الأحمال والكابلات والقواطع، رسم Single Line Diagram، ميكانيكا (تكييف/سباكة/حريق)، أنظمة ضعيفة، وحصر وكميات.">
@@ -2793,9 +2793,9 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
     var ty = pad + maxY * s + 16;
     parts.push('<rect x="' + pad + '" y="' + ty + '" width="' + (W - pad * 2) + '" height="' + (tbH - 24) + '" fill="none" stroke="#0b2c47" stroke-width="1.2"/>');
     var proj = (state.project && state.project.name) || 'مشروع';
-    var tx = W - pad - 14;
-    parts.push('<text x="' + tx + '" y="' + (ty + 26) + '" text-anchor="start" direction="rtl" font-size="15" font-weight="700" fill="#0b2c47">' + esc(proj) + ' — رسمة توزيع توضيحية</text>');
-    parts.push('<text x="' + tx + '" y="' + (ty + 46) + '" text-anchor="start" direction="rtl" font-size="11" fill="#5b6b7a">' + totals.A.toFixed(1) + ' م² · ' + rooms.length + ' غرفة · مقياس تقريبي · توضيحية مش تنفيذية</text>');
+    var tx = W / 2;
+    parts.push('<text x="' + tx + '" y="' + (ty + 26) + '" text-anchor="middle" direction="rtl" font-size="15" font-weight="700" fill="#0b2c47">' + esc(proj) + ' — رسمة توزيع توضيحية</text>');
+    parts.push('<text x="' + tx + '" y="' + (ty + 46) + '" text-anchor="middle" direction="rtl" font-size="11" fill="#5b6b7a">' + totals.A.toFixed(1) + ' م² · ' + rooms.length + ' غرفة · مقياس تقريبي · توضيحية مش تنفيذية</text>');
     parts.push('<text x="' + tx + '" y="' + (ty + 64) + '" text-anchor="end" direction="rtl" font-size="11" fill="#5b6b7a">إنارة ' + totals.lights + ' · برايز ' + totals.socks + ' · كواشف ' + totals.det + ' · كاميرات ' + totals.cam + ' · داتا ' + totals.data + '</text>');
     var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + W + '" height="' + Hh + '" viewBox="0 0 ' + W + ' ' + Hh + '"><rect width="100%" height="100%" fill="#fff"/>' + parts.join('') + '</svg>';
     return { svg: svg, rooms: rooms.length, totals: totals, w: W, h: Hh };
