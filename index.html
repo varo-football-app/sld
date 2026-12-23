@@ -5,7 +5,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="build" content="12231422">
+<meta name="build" content="12231429">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b2c47">
 <meta name="description" content="أداة MEP: حساب الأحمال والكابلات والقواطع، رسم Single Line Diagram، ميكانيكا (تكييف/سباكة/حريق)، أنظمة ضعيفة، وحصر وكميات.">
@@ -2695,21 +2695,43 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
     return 'other';
   }
   function counts(room) {
+    /* eslint-disable no-unused-vars */
     var a = ACT[room.act] || ACT.other;
     var A = Math.max(0.5, (room.L || 0) * (room.W || 0));
     return {
       A: A, act: a,
-      lights: Math.max(1, Math.ceil(A * a.lux / (3200 * 0.6 * 0.8))),
+      lights: lightPlan(room, a).N,
       socks: Math.max(a.sMin, Math.ceil(A * a.sPer)),
       det: Math.max(1, Math.ceil(A / a.det)),
       cam: a.cam,
       data: Math.max(a.dMin, Math.ceil(A * a.dPer))
     };
   }
+  /* حساب عدد وحدات الإنارة + توزيعها شبكة متساوية
+     N = (E × A) ÷ (Φ × UF × MF)   ثم توزيع بمسافات ≤ 1.25 × ارتفاع التركيب */
+  var LUM = { flux: 3200, uf: 0.6, mf: 0.8, H: 2.8, ratio: 1.25 };
+  function lightPlan(room, a) {
+    var A = Math.max(0.5, (room.L || 0) * (room.W || 0));
+    var lux = a.lux;
+    var need = A * lux / (LUM.flux * LUM.uf * LUM.mf);
+    var N = Math.max(1, Math.ceil(need));
+    var H = parseFloat(room.H) || LUM.H, maxS = LUM.ratio * H;
+    var L = Math.max(0.5, room.L), W = Math.max(0.5, room.W);
+    var nx = Math.max(1, Math.round(Math.sqrt(N * L / W))), ny = Math.max(1, Math.ceil(N / nx));
+    var guard = 0;
+    while ((L / nx > maxS || W / ny > maxS) && guard++ < 40) {
+      if (L / nx >= W / ny) nx++; else ny++;
+      ny = Math.max(1, Math.ceil(N / nx));
+    }
+    var N2 = nx * ny;
+    return { N: N2, need: need, lux: lux, nx: nx, ny: ny, sx: L / nx, sy: W / ny, H: H, maxS: maxS, A: A };
+  }
+
   function roomsOf(state) {
     var r = (state.mech && state.mech.rooms) || [];
     return r.map(function (x) {
-      return { name: x.name || '', L: parseFloat(x.L) || 0, W: parseFloat(x.W) || 0, act: x.act || guess(x.name), ref: x };
+      return { name: x.name || '', L: parseFloat(x.L) || 0, W: parseFloat(x.W) || 0, act: x.act || guess(x.name),
+        x: isFinite(parseFloat(x.x)) ? parseFloat(x.x) : null, y: isFinite(parseFloat(x.y)) ? parseFloat(x.y) : null, ref: x };
     }).filter(function (x) { return x.L > 0 && x.W > 0; });
   }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
@@ -2791,7 +2813,37 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
     var AX0 = M + 18, AY0 = M + 12, AX1 = 306, AY1 = 238;
     var availW = AX1 - AX0, availH = AY1 - AY0;
     var gapX = 2.0, gapY = 2.5;                         /* مسافات حقيقية بالمتر بين الأوض */
+    /* لو كل الأوض عندها إحداثيات حقيقية → خطة واحدة بالمكان الحقيقي */
+    var planMode = rooms.length > 0 && rooms.every(function (r) { return r.x != null && r.y != null; });
     var pick = null, g0 = null, WRAPS = [1, 0.85, 0.7, 0.55, 0.45];
+    if (planMode) {
+      var mnX = 1e18, mnY = 1e18, mxX = -1e18, mxY = -1e18;
+      rooms.forEach(function (r) {
+        var L = Math.max(0.5, r.L), W = Math.max(0.5, r.W);
+        if (r.x < mnX) mnX = r.x; if (r.y < mnY) mnY = r.y;
+        if (r.x + L > mxX) mxX = r.x + L; if (r.y + W > mxY) mxY = r.y + W;
+      });
+      var bW = mxX - mnX, bH = mxY - mnY;
+      for (var pj = 0; pj < SCALES.length && !pick; pj++) {
+        var denP = SCALES[pj], mmP = 1000 / denP;
+        if (bW * mmP + 26 <= availW && bH * mmP + 20 <= availH) {
+          pick = { den: denP, mm: mmP, g: {
+            placed: rooms.map(function (r) {
+              var W2 = Math.max(0.5, r.W);
+              return { r: r, x: r.x - mnX, y: mxY - (r.y + W2) };
+            }),
+            w: bW, h: bH, rows: 0
+          } };
+        }
+      }
+      if (!pick) {
+        var denPL = SCALES[SCALES.length - 1], mmPL = 1000 / denPL;
+        pick = { den: denPL, mm: mmPL, g: {
+          placed: rooms.map(function (r) { var W3 = Math.max(0.5, r.W); return { r: r, x: r.x - mnX, y: mxY - (r.y + W3) }; }),
+          w: bW, h: bH, rows: 0
+        } };
+      }
+    }
     for (var si = 0; si < SCALES.length && !pick; si++) {
       var den0 = SCALES[si], mm0 = 1000 / den0, best = null;
       for (var wi = 0; wi < WRAPS.length; wi++) {
@@ -2814,6 +2866,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
     P.push('<rect x="' + (M + 4) + '" y="' + (M + 4) + '" width="' + (SHEET.w - 2 * M - 8) + '" height="' + (SHEET.h - 2 * M - 8) + '" fill="none" stroke="#0b2c47" stroke-width="0.25"/>');
 
     P.push('<g transform="translate(' + ox + ',' + oy + ') scale(' + sc + ')">');
+    var LBL = [];   /* أسماء الأوض بتترسم في الآخر عشان متتغطاش بحوائط الأوض المجاورة */
     g.placed.forEach(function (p) {
       var r = p.r, c = counts(r), X = p.x * MM, Y = p.y * MM, RW = r.L * MM, RH = r.W * MM;
       totals.lights += c.lights; totals.socks += c.socks; totals.det += c.det;
@@ -2823,18 +2876,21 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
       /* الحوائط + الباب */
       P.push(roomWalls(p.x, p.y, r.L, r.W));
       /* اسم الغرفة + المساحة */
-      P.push('<text x="' + (X + RW / 2) + '" y="' + (Y - 5.8) + '" text-anchor="middle" font-size="2.6" font-weight="700" fill="#0b2c47">' + esc(r.name || '—') + '</text>');
-      P.push('<text x="' + (X + RW / 2) + '" y="' + (Y - 2.8) + '" text-anchor="middle" font-size="2" fill="#5b6b7a">' + c.act.ar + ' · ' + c.A.toFixed(1) + ' م²</text>');
+      var halo = planMode ? ' paint-order="stroke" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"' : '';
+      LBL.push('<text x="' + (X + RW / 2) + '" y="' + (planMode ? (Y + 4.4) : (Y - 5.8)) + '" text-anchor="middle" font-size="2.6" font-weight="700" fill="#0b2c47"' + halo + '>' + esc(r.name || '—') + '</text>');
+      LBL.push('<text x="' + (X + RW / 2) + '" y="' + (planMode ? (Y + 7.2) : (Y - 2.8)) + '" text-anchor="middle" font-size="2" fill="#5b6b7a"' + halo + '>' + c.act.ar + ' · ' + c.A.toFixed(1) + ' م²</text>');
       /* الرموز — بس لو الأوضة كبيرة كفاية على الورق، وإلا نكتب العدد */
       var capL = Math.max(1, Math.floor(RW / 7) * Math.floor(RH / 7));
       var crowded = (c.lights + c.det + c.socks + c.data + c.cam) > capL * 1.5;
       function fit(n) { return crowded ? Math.max(1, Math.round(n * capL / (c.lights + c.det + c.socks + c.data + c.cam))) : n; }
       if (opt.light && c.lights) {
+        var LP = lightPlan(r, c.act);
         var nLight = fit(c.lights);
-        var nx = Math.max(1, Math.round(Math.sqrt(nLight * r.L / r.W))), ny = Math.max(1, Math.ceil(nLight / nx)), k = 0;
+        var nx = LP.nx, ny = LP.ny, k = 0;
+        if (nLight < c.lights) { nx = Math.max(1, Math.round(nx * Math.sqrt(nLight / c.lights))); ny = Math.max(1, Math.ceil(nLight / nx)); }
         for (var i = 0; i < nx && k < nLight; i++) {
           for (var j = 0; j < ny && k < nLight; j++) {
-            P.push(sym('light', X + RW * (i + 0.5) / nx, Y + 6 + (RH - 10) * (j + 0.5) / ny));
+            P.push(sym('light', X + RW * (i + 0.5) / nx, Y + (planMode ? 11 : 6) + (RH - (planMode ? 16 : 10)) * (j + 0.5) / ny));
             k++;
           }
         }
@@ -2848,20 +2904,27 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
         var dn = fit(c.det), dc = Math.max(1, Math.round(Math.sqrt(dn * r.L / r.W))), dr = Math.max(1, Math.ceil(dn / dc)), d = 0;
         for (var a1 = 0; a1 < dc && d < dn; a1++) {
           for (var b1 = 0; b1 < dr && d < dn; b1++) {
-            P.push(sym('det', X + RW * (a1 + 0.5) / dc, Y + 6 + (RH - 10) * (b1 + 0.5) / dr));
+            P.push(sym('det', X + RW * (a1 + 0.5) / dc, Y + (planMode ? 11 : 6) + (RH - (planMode ? 16 : 10)) * (b1 + 0.5) / dr));
             d++;
           }
         }
       }
       if (opt.cctv && c.cam) P.push(sym('cam', X + RW - 6, Y + 8));
       if (opt.data && c.data) {
-        for (var m1 = 0; m1 < fit(c.data); m1++) P.push(sym('data', X + RW * (m1 + 0.5) / c.data, Y + WALL * MM + 4));
+        for (var m1 = 0; m1 < fit(c.data); m1++) P.push(sym('data', X + RW * (m1 + 0.5) / c.data, planMode ? (Y + RH - 6) : (Y + WALL * MM + 4)));
+      }
+      if (opt.light && c.lights) {
+        var LPx = lightPlan(r, c.act);
+        LBL.push('<text x="' + (X + RW / 2) + '" y="' + (planMode ? (Y + 9.6) : (Y + 4.6)) + '" text-anchor="middle" font-size="2" font-weight="700" fill="#0b5c2e"' + halo + '>' + LPx.N + ' كشاف · ' + LPx.lux + ' lux · ' + n1(LPx.sx) + '×' + n1(LPx.sy) + ' م</text>');
       }
       if (crowded) P.push('<text x="' + (X + 1.5) + '" y="' + (Y + RH - 1.6) + '" text-anchor="start" font-size="2" fill="#8a5a00">×' + (c.lights + c.socks + c.det + c.data + c.cam) + '</text>');
-      /* مقاسات الأوضة */
-      P.push(dimH(X, X + RW, Y + RH + 6, n1(r.L) + ' م'));
-      P.push(dimV(Y, Y + RH, X - 6, n1(r.W) + ' م'));
+      /* مقاسات الأوضة — بس لو الأوضة كبيرة كفاية على الورق */
+      if (!planMode || (RW >= 26 && RH >= 20)) {
+        P.push(dimH(X, X + RW, Y + RH + 6, n1(r.L) + ' م'));
+        P.push(dimV(Y, Y + RH, X - 6, n1(r.W) + ' م'));
+      }
     });
+    P = P.concat(LBL);
     P.push('</g>');
 
     /* الأبعاد الإجمالية */
@@ -2917,11 +2980,13 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
     P.push('<text x="' + (bx0 + barLen / 2) + '" y="' + (by0 + bh + 4.4) + '" text-anchor="middle" font-size="2.2" fill="#33475b">' + (barM / 2) + '</text>');
     P.push('<text x="' + (bx0 + barLen) + '" y="' + (by0 + bh + 4.4) + '" text-anchor="middle" font-size="2.2" fill="#33475b">' + barM + ' م</text>');
 
+    if (!planMode) P.push('<text x="' + (M + 18) + '" y="' + (SHEET.h - M - 34) + '" text-anchor="start" font-size="2.4" fill="#8a5a00">توزيع تخطيطي — مفيش إحداثيات في الملف</text>');
+
     /* شريط إجماليات تحت الرسم */
     P.push('<text x="' + (M + 14) + '" y="' + (SHEET.h - M - 6) + '" text-anchor="start" font-size="2.6" fill="#33475b">إنارة ' + totals.lights + ' · برايز ' + totals.socks + ' · كواشف ' + totals.det + ' · كاميرات ' + totals.cam + ' · داتا ' + totals.data + '</text>');
 
     var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="420mm" height="297mm" viewBox="0 0 420 297"><rect width="420" height="297" fill="#fff"/>' + P.join('') + '</svg>';
-    return { svg: svg, rooms: rooms.length, totals: totals, scale: den, mmPerM: MM };
+    return { svg: svg, rooms: rooms.length, totals: totals, scale: den, mmPerM: MM, mode: planMode ? 'plan' : 'grid' };
   }
 
   function render(host, state, lang, H) {
@@ -2941,6 +3006,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
         '<td><input class="inp num" type="number" min="0.5" step="0.1" data-f="L" value="' + (parseFloat(r.L) || '') + '"></td>' +
         '<td><input class="inp num" type="number" min="0.5" step="0.1" data-f="W" value="' + (parseFloat(r.W) || '') + '"></td>' +
         '<td class="ltr">' + A + '</td>' +
+        '<td class="ltr">' + lightPlan({ L: parseFloat(r.L) || 0, W: parseFloat(r.W) || 0, H: r.H }, ACT[act] || ACT.other).N + '</td>' +
         '<td><button class="btn" data-del="' + i + '" type="button">حذف</button></td></tr>';
     }).join('');
 
@@ -2949,9 +3015,9 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
     host.innerHTML =
       '<div class="card"><div class="card-head"><h2>الأوض — الإدخال أوضة أوضة</h2><div class="spacer"></div>' +
       '<button class="btn solid" id="ly-add" type="button">+ أضف أوضة</button></div>' +
-      '<div class="card-body"><div class="tablewrap"><table class="res"><thead><tr><th>اسم الأوضة</th><th>النشاط</th><th>الطول م</th><th>العرض م</th><th>المساحة م²</th><th></th></tr></thead><tbody id="ly-rows">' +
-      (rows || '<tr><td colspan="6" class="sub">مفيش أوض — اضغط «أضف أوضة» أو استورد DXF/CSV من تبويب «مشروع».</td></tr>') +
-      '</tbody></table></div><p class="sub">الحساب والكميات بتتجمع من الأوض دي، واللوحة بتترسم على طول.</p></div></div>' +
+      '<div class="card-body"><div class="tablewrap"><table class="res"><thead><tr><th>اسم الأوضة</th><th>النشاط</th><th>الطول م</th><th>العرض م</th><th>المساحة م²</th><th>كشاف</th><th></th></tr></thead><tbody id="ly-rows">' +
+      (rows || '<tr><td colspan="7" class="sub">مفيش أوض — اضغط «أضف أوضة» أو استورد DXF/CSV من تبويب «مشروع».</td></tr>') +
+      '</tbody></table></div><p class="sub">عدد الكشافات = (المساحة × lux المطلوب للنشاط) ÷ (3200 lm × 0.6 UF × 0.8 MF)، والتوزيع شبكة متساوية بمسافات ≤ 1.25 × ارتفاع التركيب. الحساب والكميات بتتجمع من الأوض دي، واللوحة بتترسم على طول.</p></div></div>' +
       '<div class="card"><div class="card-head"><h2>لوحة الرسم — ' + scaleTxt + '</h2><div class="spacer"></div>' +
       '<button class="btn" id="ly-png" type="button">PNG</button> <button class="btn" id="ly-pdf" type="button">PDF (A3)</button> <button class="btn" id="ly-svg" type="button">SVG</button></div>' +
       '<div class="card-body"><div class="qgrid" style="margin-bottom:8px">' +
@@ -2960,7 +3026,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
         return '<label class="chk2"><input type="checkbox" data-sys="' + k + '"' + (state.layout[k] ? ' checked' : '') + '><span>' + lbl + '</span></label>';
       }).join('') + '</div>' +
       '<div id="ly-canvas" style="overflow:auto;border:1px solid #dbe6ef;border-radius:10px;background:#eef3f7"></div>' +
-      '<p class="sub" style="margin-top:8px">' + (plan && plan.scale ? 'المقياس المحسوب تلقائيًا: <b>1:' + plan.scale + '</b> — الأوض بأبعادها الحقيقية. ' : '') + 'اطبع A3 بمقاس <b>100% (Actual size)</b> مش «Fit to page» عشان بار المقياس يطلع صح بالمسطرة.</p></div></div>';
+      '<p class="sub" style="margin-top:8px">' + (plan && plan.scale ? 'المقياس المحسوب تلقائيًا: <b>1:' + plan.scale + '</b> — ' + (plan.mode === 'plan' ? 'خطة واحدة بإحداثيات الأوض الحقيقية من الملف.' : 'توزيع تخطيطي (مفيش إحداثيات في الملف).') + ' ' : '') + 'اطبع A3 بمقاس <b>100% (Actual size)</b> مش «Fit to page» عشان بار المقياس يطلع صح بالمسطرة.</p></div></div>';
 
     var cv = document.getElementById('ly-canvas');
     if (cv) {
@@ -5169,7 +5235,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
       if (p[1] < y0) y0 = p[1];
       if (p[1] > y1) y1 = p[1];
     });
-    return { w: x1 - x0, h: y1 - y0 };
+    return { w: x1 - x0, h: y1 - y0, x0: x0, y0: y0, x1: x1, y1: y1 };
   }
 
   function analyseCsv(text) {
@@ -5178,6 +5244,10 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
     var head = lines[0].toLowerCase();
     var rooms = [];
     var start = /name|room|اسم/.test(head) ? 1 : 0;
+    var cols = head.split(',').map(function (c) { return c.replace(/^"|"$/g, '').trim(); });
+    function col(names) { for (var i = 0; i < cols.length; i++) if (names.indexOf(cols[i]) >= 0) return i; return -1; }
+    var ix = col(['x', 'x_m', 'x0', 'xmin', 'x_min', 'cx', 'center_x']);
+    var iy = col(['y', 'y_m', 'y0', 'ymin', 'y_min', 'cy', 'center_y']);
     for (var i = start; i < lines.length; i++) {
       var c = lines[i].split(',');
       if (c.length < 3) continue;
@@ -5185,7 +5255,9 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
       var L = parseFloat(c[1]), W = parseFloat(c[2]), A = parseFloat(c[3]);
       if (!isFinite(L) && !isFinite(A)) continue;
       if (!isFinite(A)) A = L * W;
-      rooms.push({ name: name, L: isFinite(L) ? Math.round(L * 100) / 100 : 0, W: isFinite(W) ? Math.round(W * 100) / 100 : 0, area: Math.round(A * 100) / 100, layer: 'CSV', on: true });
+      var rx = ix >= 0 ? parseFloat(c[ix]) : NaN, ry = iy >= 0 ? parseFloat(c[iy]) : NaN;
+      rooms.push({ name: name, L: isFinite(L) ? Math.round(L * 100) / 100 : 0, W: isFinite(W) ? Math.round(W * 100) / 100 : 0, area: Math.round(A * 100) / 100, layer: 'CSV', on: true,
+        x: isFinite(rx) ? Math.round(rx * 100) / 100 : null, y: isFinite(ry) ? Math.round(ry * 100) / 100 : null });
     }
     if (!rooms.length) return { error: 'مفيش صفوف غرف في الملف — الأعمدة المطلوبة: name,length_m,width_m,area_m2' };
     return { rooms: rooms, open: 0, unit: 'm', maxD: 0, texts: 0, csv: true };
@@ -5234,6 +5306,8 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
         L: r2(b.w * k),
         W: r2(b.h * k),
         area: r2(area),
+        x: r2(b.x0 * k),
+        y: r2(b.y0 * k),
         layer: p.layer || '0',
         on: true
       });
@@ -5355,7 +5429,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
       if (add) add.addEventListener('click', function () {
         if (!host.__dxfLast || !host.__dxfLast.rooms || !host.__dxfLast.rooms.length) return;
         var take = host.__dxfLast.rooms.filter(function (r) { return r.on; }).map(function (r) {
-          return { name: r.name || 'غرفة', area: r.area, L: r.L, W: r.W, act: 'office' };
+          return { name: r.name || 'غرفة', area: r.area, L: r.L, W: r.W, act: 'office', x: r.x, y: r.y };
         });
         if (!take.length) return;
         window.__lastImport = take.length;
@@ -8122,12 +8196,14 @@ window.SLD_AUTO_LSP = ";;; =====================================================
     st.mech = st.mech || {};
     st.mech.rooms = st.mech.rooms || [];
     list.forEach(function (r) {
-      st.mech.rooms.push({
+      var nr = {
         name: r.name,
         L: r.L || Math.round(Math.sqrt(r.area) * 10) / 10,
         W: r.W || Math.round(Math.sqrt(r.area) * 10) / 10,
         area: r.area
-      });
+      };
+      if (isFinite(parseFloat(r.x)) && isFinite(parseFloat(r.y))) { nr.x = parseFloat(r.x); nr.y = parseFloat(r.y); }
+      st.mech.rooms.push(nr);
     });
     var lc = [];
     try { lc = JSON.parse(localStorage.getItem('sldLcRooms') || '[]'); } catch (e) { lc = []; }
