@@ -5,7 +5,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="build" content="12231143">
+<meta name="build" content="12231148">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b2c47">
 <meta name="description" content="أداة MEP: حساب الأحمال والكابلات والقواطع، رسم Single Line Diagram، ميكانيكا (تكييف/سباكة/حريق)، أنظمة ضعيفة، وحصر وكميات.">
@@ -5210,6 +5210,176 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
   root.SLD_ACAD = { dxfFromStudio: dxfFromStudio, lispFromStudio: lispFromStudio, lispRoomExport: lispRoomExport };
 })(typeof window !== 'undefined' ? window : this);
 
+/* مولّد ملفات Excel حقيقية (.xlsx) من غير أي مكتبة خارجية:
+   نكتب ملف ZIP بضغط STORE (بدون ضغط) فيه XML بتاع Office Open XML. */
+(function (root) {
+  /* ---------- CRC32 ---------- */
+  var CRC_TABLE = (function () {
+    var t = [], c, n, k;
+    for (n = 0; n < 256; n++) {
+      c = n;
+      for (k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+      t[n] = c >>> 0;
+    }
+    return t;
+  })();
+  function crc32(bytes) {
+    var c = 0xFFFFFFFF;
+    for (var i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8);
+    return (c ^ 0xFFFFFFFF) >>> 0;
+  }
+
+  function utf8(str) {
+    var out = [], i, c;
+    for (i = 0; i < str.length; i++) {
+      c = str.charCodeAt(i);
+      if (c < 0x80) out.push(c);
+      else if (c < 0x800) out.push(0xC0 | (c >> 6), 0x80 | (c & 63));
+      else if (c < 0xD800 || c >= 0xE000) out.push(0xE0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+      else {
+        i++;
+        var c2 = 0x10000 + (((c & 0x3FF) << 10) | (str.charCodeAt(i) & 0x3FF));
+        out.push(0xF0 | (c2 >> 18), 0x80 | ((c2 >> 12) & 63), 0x80 | ((c2 >> 6) & 63), 0x80 | (c2 & 63));
+      }
+    }
+    return new Uint8Array(out);
+  }
+
+  /* ---------- ZIP (store) ---------- */
+  function zip(files) {
+    var chunks = [], central = [], offset = 0;
+    files.forEach(function (f) {
+      var nameBytes = utf8(f.name);
+      var dataBytes = typeof f.data === 'string' ? utf8(f.data) : f.data;
+      var crc = crc32(dataBytes);
+      var local = new Uint8Array(30 + nameBytes.length);
+      var dv = new DataView(local.buffer);
+      dv.setUint32(0, 0x04034b50, true);
+      dv.setUint16(4, 20, true);
+      dv.setUint16(6, 0x0800, true);      /* UTF-8 names */
+      dv.setUint16(8, 0, true);           /* store */
+      dv.setUint16(10, 0, true);
+      dv.setUint16(12, 0, true);
+      dv.setUint32(14, crc, true);
+      dv.setUint32(18, dataBytes.length, true);
+      dv.setUint32(22, dataBytes.length, true);
+      dv.setUint16(26, nameBytes.length, true);
+      dv.setUint16(28, 0, true);
+      local.set(nameBytes, 30);
+      chunks.push(local, dataBytes);
+
+      var cen = new Uint8Array(46 + nameBytes.length);
+      var cv = new DataView(cen.buffer);
+      cv.setUint32(0, 0x02014b50, true);
+      cv.setUint16(4, 20, true);
+      cv.setUint16(6, 20, true);
+      cv.setUint16(8, 0x0800, true);
+      cv.setUint16(10, 0, true);
+      cv.setUint16(12, 0, true);
+      cv.setUint16(14, 0, true);
+      cv.setUint32(16, crc, true);
+      cv.setUint32(20, dataBytes.length, true);
+      cv.setUint32(24, dataBytes.length, true);
+      cv.setUint16(28, nameBytes.length, true);
+      cv.setUint16(30, 0, true);
+      cv.setUint16(32, 0, true);
+      cv.setUint16(34, 0, true);
+      cv.setUint16(36, 0, true);
+      cv.setUint32(38, 0, true);
+      cv.setUint32(42, offset, true);
+      cen.set(nameBytes, 46);
+      central.push(cen);
+
+      offset += local.length + dataBytes.length;
+    });
+    var centralSize = central.reduce(function (a, c) { return a + c.length; }, 0);
+    var end = new Uint8Array(22);
+    var ev = new DataView(end.buffer);
+    ev.setUint32(0, 0x06054b50, true);
+    ev.setUint16(8, files.length, true);
+    ev.setUint16(10, files.length, true);
+    ev.setUint32(12, centralSize, true);
+    ev.setUint32(16, offset, true);
+    var all = chunks.concat(central, [end]);
+    var total = all.reduce(function (a, c) { return a + c.length; }, 0);
+    var out = new Uint8Array(total), pos = 0;
+    all.forEach(function (c) { out.set(c, pos); pos += c.length; });
+    return out;
+  }
+
+  /* ---------- XLSX ---------- */
+  function colName(i) {
+    var s = '';
+    i = i + 1;
+    while (i > 0) { var m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - m) / 26); }
+    return s;
+  }
+  function xmlEsc(s) {
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+  function sheetXml(rows) {
+    var out = ['<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
+      '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">',
+      '<sheetViews><sheetView rightToLeft="1" workbookViewId="0"/></sheetViews>',
+      '<sheetData>'];
+    rows.forEach(function (r, ri) {
+      out.push('<row r="' + (ri + 1) + '">');
+      (r || []).forEach(function (cell, ci) {
+        var ref = colName(ci) + (ri + 1);
+        var isNum = typeof cell === 'number' && isFinite(cell);
+        var v = isNum ? cell : (cell == null ? '' : String(cell));
+        if (isNum) out.push('<c r="' + ref + '"><v>' + v + '</v></c>');
+        else if (v !== '') out.push('<c r="' + ref + '" t="inlineStr"><is><t xml:space="preserve">' + xmlEsc(v) + '</t></is></c>');
+      });
+      out.push('</row>');
+    });
+    out.push('</sheetData></worksheet>');
+    return out.join('');
+  }
+
+  function build(sheets) {
+    var files = [];
+    var n = sheets.length;
+    var ct = ['<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
+      '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">',
+      '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>',
+      '<Default Extension="xml" ContentType="application/xml"/>',
+      '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'];
+    for (var i = 1; i <= n; i++) {
+      ct.push('<Override PartName="/xl/worksheets/sheet' + i + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>');
+    }
+    ct.push('</Types>');
+    files.push({ name: '[Content_Types].xml', data: ct.join('') });
+    files.push({
+      name: '_rels/.rels', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>' +
+        '</Relationships>'
+    });
+    var wbSheets = sheets.map(function (s, i) {
+      return '<sheet name="' + xmlEsc((s.name || ('Sheet' + (i + 1))).slice(0, 31)) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>';
+    }).join('');
+    files.push({
+      name: 'xl/workbook.xml', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+        '<sheets>' + wbSheets + '</sheets></workbook>'
+    });
+    var rels = sheets.map(function (s, i) {
+      return '<Relationship Id="rId' + (i + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>';
+    }).join('');
+    files.push({
+      name: 'xl/_rels/workbook.xml.rels', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + rels + '</Relationships>'
+    });
+    sheets.forEach(function (s, i) {
+      files.push({ name: 'xl/worksheets/sheet' + (i + 1) + '.xml', data: sheetXml(s.rows || []) });
+    });
+    return zip(files);
+  }
+
+  root.SLD_XLSX = { build: build };
+})(typeof window !== 'undefined' ? window : this);
+
 /* SLD Studio: كانفس غامق بشبكة، بلوكات لوحات بتاجات، باص بارات، مغذيات بليدچنز،
    سريان متحرك، بانية شجرة على الشمال، سجل أخطاء/تحذيرات بمعادلاته، وتصدير SVG/DXF/CSV. */
 (function (root) {
@@ -5409,6 +5579,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
       '<button class="btn sm" type="button" id="stDxf">تصدير DXF (طبقات)</button>' +
       '<button class="btn sm" type="button" id="stLisp">سكربت LISP للرسم</button>' +
       '<button class="btn sm" type="button" id="stCsv">جدول المغذيات CSV</button>' +
+      '<button class="btn sm" type="button" id="stXlsx">تصدير Excel (.xlsx)</button>' +
       '<button class="btn sm" type="button" id="stFit">ملاءمة الشاشة</button>' +
       '</div></div>' +
       '<div class="studio-ribbon">' +
@@ -5512,6 +5683,38 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
         }
       } catch (e) { ct.innerHTML = '<pre>ERR catalog ' + (e && e.message) + '</pre>'; }
     }
+    var xl = document.getElementById('stXlsx');
+    if (xl) xl.addEventListener('click', function () {
+      if (!root.SLD_XLSX) return;
+      var rows = (computed && computed.rows) || [];
+      var proj = (state.project && state.project.name) || 'مشروع';
+      var code = ((state.settings && state.settings.code) || 'IEC').toUpperCase();
+      var today = new Date().toISOString().slice(0, 10);
+      var head = [['المشروع', proj], ['الكود', code], ['التاريخ', today]];
+      var load = head.concat([[]], [['#', 'اللوحة', 'الدائرة', 'أطوار', 'kW', 'Ib A', 'القاطع A', 'الكابل', 'الطول m', 'Vd %', 'الحالة']]);
+      rows.forEach(function (r, i) {
+        var par = list.filter(function (p) { return p.node.id === r.parentId; })[0];
+        load.push([i + 1, par ? par.node.name : '', r.name || '', r.phases === 3 ? '3' : '1', r1(r.dkw), r1(r.ib), r.breaker || '', r.cableShort || r.cable || '', r1(r.lengthM), r1(r.vdPct), r.status === 'ok' ? 'OK' : 'تحذير']);
+      });
+      var pn = head.concat([[]], [['Tag', 'اللوحة', 'القاطع A', 'kW', 'Ib A', 'الكابل', 'الطول m', 'Vd %']]);
+      list.forEach(function (p, i) {
+        var r = byId[p.node.id] || {};
+        pn.push([tagOf(p.node.name, i), p.node.name || '', r.breaker || '', r1(r.dkw || 0), r1(r.ib || 0), r.cableShort || r.cable || '', r1(r.lengthM || 0), r1(r.vdPct || 0)]);
+      });
+      var boqRows = [head.slice(0, 1), ['الكود', 'البند', 'الوحدة', 'الكمية', 'إزاي اتحسب']];
+      try {
+        var B = root.SLD_BOQ && root.SLD_BOQ.build ? root.SLD_BOQ.build(state, computed) : null;
+        ((B && B.rows) || []).forEach(function (r) { boqRows.push([r.code, r.desc, r.unit, r.qty, r.src]); });
+      } catch (e) {}
+      var blob = root.SLD_XLSX.build([
+        { name: 'Load Schedule', rows: load },
+        { name: 'Panels', rows: pn },
+        { name: 'BOQ', rows: boqRows }
+      ]);
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([blob], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      a.download = 'sld-' + today + '.xlsx'; a.click();
+    });
     var cs = document.getElementById('stCsv');
     if (cs) cs.addEventListener('click', function () {
       var out = [['Tag', 'Panel', 'Breaker A', 'kW', 'Ib A', 'Cable', 'Length m', 'Vd %']];
