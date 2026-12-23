@@ -4423,14 +4423,19 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
         [tt('عدد الوحدات', 'Unit count'), String(af.units), tt('وحدة', 'units'), m.unitTr + ' TR لكل وحدة · ' + af.tr.toFixed(1) + ' TR إجمالي']
       ]);
     }
-    /* hvac */
+    /* hvac — الحمل من محرك الحساب التفصيلي (نفس أرقام الجدول تحت) */
     var c = M.coolingLoad(m.area, m.type, m.height);
+    var det = null;
+    if (window.SLD_LOAD) { try { det = window.SLD_LOAD.calcRoom(hvacRoom()); } catch (e) { det = null; } }
+    var ckw = det ? det.tot / 1000 : c.kw;
+    var ctr = det ? det.tr : c.tr;
+    var cbtuh = det ? det.btu : c.btuh;
     var d = M.ductSize(m.flow, m.vel);
     var w = M.chwPipe(m.tr * M.TR_KW, m.dT, m.chwVel);
-    var u = M.unitSuggestion(c.tr);
+    var u = M.unitSuggestion(ctr);
     return mechCards([
-      [tt('حمل التبريد', 'Cooling load'), c.kw.toFixed(1), 'kW', c.wm2 + ' W/m² × ' + m.area + ' m² · ' + c.heightFactor.toFixed(2)],
-      [tt('بالطن تبريد', 'Tons of refrigeration'), c.tr.toFixed(1), 'TR', (c.btuh / 1000).toFixed(1) + ' kBTU/h'],
+      [tt('حمل التبريد', 'Cooling load'), ckw.toFixed(1), 'kW', det ? tt('من حساب بند بند تحت', 'from the item-by-item calc below') : (c.wm2 + ' W/m² × ' + m.area + ' m²')],
+      [tt('بالطن تبريد', 'Tons of refrigeration'), ctr.toFixed(1), 'TR', (cbtuh / 1000).toFixed(1) + ' kBTU/h · ' + tt('نسبة W/m² للمقارنة: ', 'W/m2 cross-check: ') + c.kw.toFixed(1) + ' kW'],
       [tt('قطر الدكت الدائري', 'Round duct'), d.diameter.toFixed(0), 'mm', m.flow + ' m³/h @ ' + m.vel + ' m/s · A = ' + d.area.toFixed(3) + ' m²'],
       [tt('الدكت المستطيل (2:1)', 'Rect duct (2:1)'), d.rectW.toFixed(0) + '×' + d.rectH.toFixed(0), 'mm', tt('نفس المساحة', 'same area')],
       [tt('تصرف المياه المبردة', 'CHW flow'), w.flowM3h.toFixed(2), 'm³/h', m.tr + ' TR @ ΔT ' + m.dT + '°C'],
@@ -4455,6 +4460,59 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     var host = document.getElementById('demandHost');
     if (!host || !window.SLD_DEMAND) return;
     window.SLD_DEMAND.render(host, state, lang, { tt: tt, esc: esc, save: save, rerender: renderAll });
+  }
+
+
+  function hvacRoom() {
+    var m = state.mech;
+    var A = Math.max(1, m.area || 1);
+    var L = Math.sqrt(A * 1.2);
+    var act = (window.SLD_DESIGN && window.SLD_DESIGN.ACT[m.type]) || { peoplePerM2: 10, lightWm2: 12 };
+    var people = Math.max(1, Math.round(A / (act.peoplePerM2 || 10)));
+    return {
+      name: tt('الغرفة (من مدخلات التكييف)', 'Room (HVAC inputs)'),
+      L: L, W: A / L, H: m.height || 2.7,
+      orient: 'W', exposed: 50, wallType: 'brick', roofType: 'concrete',
+      glassA: Math.round(A * 0.15 * 10) / 10, glassType: 'single', glassOrient: 'W', shading: 1,
+      people: people, activity: 'seated',
+      lightWm2: act.lightWm2 || 12, equipW: Math.round(A * 10),
+      ach: 1, ventLs: 10
+    };
+  }
+
+  function coolingBreakdown() {
+    if (!window.SLD_LOAD) return '';
+    var room = hvacRoom();
+    var c = window.SLD_LOAD.calcRoom(room);
+    var rows = [
+      [tt('توصيل الحوائط', 'Wall conduction'), 'U x A x CLTD', c.qWall, tt('ASHRAE CLTD مبسّط: U=1.6، CLTD حسب الاتجاه', 'ASHRAE CLTD simplified: U=1.6, CLTD by orientation')],
+      [tt('توصيل السقف', 'Roof conduction'), 'U x A x CLTD', c.qRoof, tt('سقف خرساني U=1.5، CLTD=20 K', 'Concrete roof U=1.5, CLTD=20 K')],
+      [tt('الأرضية', 'Floor'), '0.5 x A x CLTD', c.qFloor, tt('أرضية على الأرض — CLTD صغير', 'Ground floor - small CLTD')],
+      [tt('توصيل الزجاج', 'Glass conduction'), 'U x A x dT 8K', c.qGlassCond, tt('زجاج مفرد U=5.8', 'Single glass U=5.8')],
+      [tt('شمس عبر الزجاج', 'Solar through glass'), 'A x SHGC x Irr', c.qGlassSolar, tt('SHGC=0.86، إشعاع غرب 600 W/m²', 'SHGC 0.86, west irradiance 600 W/m2')],
+      [tt('أشخاص — محسوس', 'People - sensible'), tt('حسب النشاط', 'by activity'), c.qPeopleS, tt('ASHRAE: جالس 75 W محسوس للشخص', 'ASHRAE: seated 75 W sensible')],
+      [tt('أشخاص — كامن', 'People - latent'), tt('حسب النشاط', 'by activity'), c.qPeopleL, tt('ASHRAE: جالس 55 W كامن للشخص', 'ASHRAE: seated 55 W latent')],
+      [tt('الإضاءة', 'Lighting'), 'W/m2 x A', c.qLight, room.lightWm2 + ' W/m² — ' + tt('حسب نوع المكان', 'by space type')],
+      [tt('الأجهزة', 'Equipment'), 'W', c.qEquip, '10 W/m² — ' + tt('تقديري', 'estimate')],
+      [tt('تهوية — محسوس', 'Ventilation - sensible'), '1.2 x l/s x dT 8K', c.qVentS, 'l/s = ' + Math.round(c.ventLs)],
+      [tt('تهوية — كامن', 'Ventilation - latent'), '23.5 x l/s', c.qVentL, tt('فرق رطوبة تصميمي 0.008', 'design humidity ratio 0.008')]
+    ];
+    var body = rows.map(function (r) {
+      return '<tr><td data-l="' + tt('البند', 'Item') + '">' + esc(r[0]) + '</td>' +
+        '<td data-l="' + tt('المعادلة', 'Equation') + '"><span class="ltr">' + esc(r[1]) + '</span></td>' +
+        '<td data-l="W" class="num"><span class="ltr">' + r[2].toFixed(0) + '</span></td>' +
+        '<td data-l="Btu/h" class="num"><span class="ltr">' + (r[2] * 3.412).toFixed(0) + '</span></td>' +
+        '<td data-l="' + tt('المصدر', 'Source') + '" class="sub">' + esc(r[3]) + '</td></tr>';
+    }).join('');
+    return '<div class="card"><div class="card-head"><h2>' + tt('حمل التبريد بند بند (مش نسبة W/m²)', 'Cooling load item by item (not a W/m2 ratio)') + '</h2></div>' +
+      '<div class="card-body"><div class="tablewrap"><table class="res gtbl"><thead><tr>' +
+      '<th>' + tt('البند', 'Item') + '</th><th>' + tt('المعادلة', 'Equation') + '</th><th>W</th><th>Btu/h</th><th>' + tt('المصدر', 'Source') + '</th>' +
+      '</tr></thead><tbody>' + body +
+      '<tr><td><b>' + tt('محسوس', 'Sensible') + '</b></td><td></td><td class="num"><b><span class="ltr">' + c.sens.toFixed(0) + '</span></b></td><td class="num"><span class="ltr">' + (c.sens * 3.412).toFixed(0) + '</span></td><td></td></tr>' +
+      '<tr><td><b>' + tt('كامن', 'Latent') + '</b></td><td></td><td class="num"><b><span class="ltr">' + c.lat.toFixed(0) + '</span></b></td><td class="num"><span class="ltr">' + (c.lat * 3.412).toFixed(0) + '</span></td><td></td></tr>' +
+      '<tr><td><b>' + tt('الإجمالي', 'Total') + '</b></td><td></td><td class="num"><b><span class="ltr">' + c.tot.toFixed(0) + '</span></b></td><td class="num"><b><span class="ltr">' + c.btu.toFixed(0) + '</span></b></td><td class="num"><b><span class="ltr">' + c.tr.toFixed(2) + ' TR</span></b></td></tr>' +
+      '</tbody></table></div>' +
+      '<p class="sub">' + tt('الافتراضات مكتوبة فوق (U، SHGC، الإشعاع، الأشخاص، الإضاءة، الأجهزة، التهوية). عدّلها لكل غرفة في تبويب «حساب الحمل». للحساب النهائي: برنامج حمل معتمد.', 'Assumptions are shown above; adjust them per room in the Cooling load tab. Final design needs certified software.') + '</p></div></div>';
   }
 
   function renderMech() {
@@ -4566,6 +4624,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
       '<div class="card"><div class="card-head"><h2>' + tt('حاسبات ميكانيكا (تقديرية)', 'Mechanical calculators (estimate)') + '</h2></div>' +
       '<div class="card-body"><div class="qgrid">' + fields + '</div></div></div>' +
       '<div id="mechRes">' + mechResults() + '</div>' +
+      (m.tab === 'hvac' ? coolingBreakdown() : '') +
       '<p class="disclaimer">' + tt('قيم تقديرية للتخطيط المبدئي (مساحات/تصرفات/أقطار شائعة) — التصميم النهائي بالكود المختص وكتالوجات الوحدات.', 'Estimates for early planning (areas, flows, common sizes) - final design per the governing code and unit catalogues.') + '</p>';
 
     document.getElementById('mechHost').innerHTML = html;
