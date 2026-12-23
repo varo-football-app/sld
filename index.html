@@ -360,6 +360,8 @@ details.how div { font-size: 12px; line-height: 1.9; color: var(--ink-2); margin
 .inrow { display: flex; gap: 6px; }
 .inrow input { flex: 1 1 auto; }
 .inrow select { flex: 0 0 78px; }
+.qres-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 10px; }
+.qres-row > span { flex: 1 1 auto; }
 .qres { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; margin-bottom: 10px; }
 .qcard {
   background: #fff; border: 1px solid var(--line); border-radius: 12px;
@@ -457,6 +459,28 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
   background: #0b2c47; color: #fff; font-size: 12px; padding: 8px 14px; border-radius: 999px;
   opacity: 0; transform: translateY(8px); transition: .25s; pointer-events: none; z-index: 60; }
 #toast.show { opacity: 1; transform: translateY(0); }
+
+/* خطوات الشغل */
+.steps { display: flex; flex-direction: column; gap: 6px; }
+.step { display: flex; align-items: center; gap: 8px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.step.done { border-color: #a7f3d0; background: #f0fdf4; }
+.step.locked { opacity: .62; background: #f8fafc; }
+.step-n { width: 22px; height: 22px; border-radius: 50%; background: var(--ink); color: #fff; font-size: 11px; display: flex; align-items: center; justify-content: center; flex: 0 0 auto; }
+.step.done .step-n { background: #059669; }
+.step.locked .step-n { background: #94a3b8; }
+.step-b { flex: 1 1 auto; min-width: 0; }
+.step-t { font-size: 12px; font-weight: 700; color: var(--ink); }
+.step-need { font-size: 10px; color: #b45309; }
+.step .pill { flex: 0 0 auto; }
+
+.howto { margin-top: 8px; border-top: 1px dashed var(--line); padding-top: 6px; font-size: 11.5px; color: #334155; }
+.howto .h-ex .ltr { display: inline-block; direction: ltr; unicode-bidi: isolate; }
+.howto summary { cursor: pointer; color: #1d4ed8; font-size: 10.5px; list-style: none; }
+.howto summary::-webkit-details-marker { display: none; }
+.howto summary:before { content: "\25B8 "; }
+.howto[open] summary:before { content: "\25BE "; }
+.howto div { margin-top: 3px; line-height: 1.6; }
+.howto b { color: var(--ink-2); }
 </style>
 </head>
 <body>
@@ -2709,6 +2733,100 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
   root.SLD_BOQ = { build: build, render: render };
 })(typeof window !== 'undefined' ? window : this);
 
+/* خطوات العمل: كل خطوة مقفولة لحد ما متطلبات اللي قبلها تتسجل */
+(function (root) {
+  function n(v) { var x = parseFloat(v); return isFinite(x) ? x : 0; }
+
+  function countLoads(node) {
+    var c = 0;
+    (function walk(nd) {
+      (nd.children || []).forEach(function (x) {
+        if (x.type === 'load') c++;
+        else walk(x);
+      });
+    })(node || {});
+    return c;
+  }
+  function countPanels(node) {
+    var c = 0;
+    (function walk(nd) {
+      (nd.children || []).forEach(function (x) { if (x.type === 'panel') { c++; walk(x); } });
+    })(node || {});
+    return c;
+  }
+
+  function steps(state) {
+    var rooms = (state.mech && state.mech.rooms) || [];
+    var area = n(state.demand && state.demand.area) || n(state.mech && state.mech.area);
+    var loads = countLoads(state.root);
+    var panels = countPanels(state.root);
+    var hasVolt = !!(state.settings && state.settings.code && n(state.quick && state.quick.voltage) >= 200);
+    var hasDemand = area > 0 && loads > 0;
+
+    var list = [
+      { n: 1, ar: 'مدخلات المبنى والاستخدام', en: 'Building inputs & usage', tab: 'project',
+        done: area > 0, need: 'المساحة والاستخدام وعدد الأدوار' , needEn: 'area, usage, floors' },
+      { n: 2, ar: 'الغرف (من الرسمة أو تقسيم)', en: 'Rooms (drawing or split)', tab: 'project',
+        done: rooms.length > 0, need: 'غرف: ارفع DXF أو اضغط «اشتغل»', needEn: 'rooms: upload DXF or press Run', lockedBy: 1 },
+      { n: 3, ar: 'الأحمال: إنارة ومآخذ وتكييف', en: 'Loads: lighting, sockets, HVAC', tab: 'project',
+        done: loads > 0, need: 'توليد الدوائر من الغرف', needEn: 'generate circuits from rooms', lockedBy: 2 },
+      { n: 4, ar: 'الحمل الكلي والطلب الأقصى', en: 'Total load & max demand', tab: 'demand',
+        done: hasDemand, need: 'حمل متصل + معاملات الطلب', needEn: 'connected load + demand factors', lockedBy: 3 },
+      { n: 5, ar: 'مصدر التغذية والجهد والكود', en: 'Supply, voltage & code', tab: 'elec',
+        done: hasVolt && hasDemand, need: 'اختيار الكود والجهد', needEn: 'select code and voltage', lockedBy: 4 },
+      { n: 6, ar: 'التيارات والقواطع والكابلات', en: 'Currents, breakers, cables', tab: 'elec',
+        done: loads > 0 && hasVolt, need: 'الأحمال + الكود', needEn: 'loads + code', lockedBy: 5 },
+      { n: 7, ar: 'اللوحات والتوزيع', en: 'Panels & distribution', tab: 'elec',
+        done: panels > 0, need: 'لوحات فرعية ودوائر', needEn: 'sub-panels and circuits', lockedBy: 6 },
+      { n: 8, ar: 'الرسم الأحادي SLD', en: 'Single line diagram', tab: 'elec',
+        done: panels > 0 && loads > 0, need: 'شجرة اللوحات', needEn: 'panel tree', lockedBy: 7 },
+      { n: 9, ar: 'الكميات BOQ', en: 'Bill of quantities', tab: 'boqtab',
+        done: loads > 0 && area > 0, need: 'أحمال وغرف', needEn: 'loads and rooms', lockedBy: 8 },
+      { n: 10, ar: 'التقرير', en: 'Report', tab: 'elec',
+        done: loads > 0 && hasVolt, need: 'نتائج محسوبة', needEn: 'computed results', lockedBy: 9 }
+    ];
+
+    /* السلسلة: خطوة ما تبقاش مكتملة إلا لو اللي قبلها مكتمل */
+    var prevDone = true;
+    list.forEach(function (s) {
+      s.done = s.done && prevDone;
+      if (s.done) { s.status = 'done'; }
+      else if (prevDone) { s.status = 'next'; prevDone = false; }
+      else { s.status = 'locked'; }
+      s.locked = s.status === 'locked';
+    });
+    return list;
+  }
+
+  function next(state) {
+    var l = steps(state);
+    for (var i = 0; i < l.length; i++) if (!l[i].done) return l[i];
+    return null;
+  }
+
+  function render(state, lang, tt, esc) {
+    var l = steps(state);
+    var doneCount = l.filter(function (s) { return s.done; }).length;
+    var body = l.map(function (s) {
+      var st = s.status;
+      var cls = st === 'done' ? 'ok' : (st === 'locked' ? 'bad' : '');
+      var label = st === 'done' ? tt('خلصت', 'done') : (st === 'locked' ? tt('مقفولة', 'locked') : tt('محتاجة منك', 'needs you'));
+      return '<div class="step ' + st + '">' +
+        '<div class="step-n">' + s.n + '</div>' +
+        '<div class="step-b"><div class="step-t">' + esc(tt(s.ar, s.en)) + '</div>' +
+        (st === 'done' ? '' : '<div class="step-need">' + tt('محتاج منك: ', 'needs: ') + esc(tt(s.need, s.needEn)) + '</div>') + '</div>' +
+        '<span class="pill ' + cls + '">' + label + '</span>' +
+        '<button class="btn tiny" data-go="' + s.tab + '"' + (st === 'locked' ? ' disabled' : '') + '>' + tt('افتح', 'open') + '</button>' +
+        '</div>';
+    }).join('');
+    return '<div class="card"><div class="card-head"><h2>' + tt('خطوات الشغل', 'Work steps') + ' (' + doneCount + '/' + l.length + ')</h2></div>' +
+      '<div class="card-body"><div class="steps">' + body + '</div>' +
+      '<p class="sub">' + tt('كل خطوة بتفتح لما اللي قبلها يخلص — مفيش حساب على مدخل ناقص.', 'Each step unlocks when the previous one is complete - no calculation runs on missing inputs.') + '</p></div></div>';
+  }
+
+  root.SLD_PIPELINE = { steps: steps, next: next, render: render };
+})(typeof window !== 'undefined' ? window : this);
+
 /* مسار واحد: مدخلات المبنى → غرف → دوائر ولوحات → كابلات وقواطع → ملخص */
 (function (root) {
   function n(v, d) { var x = parseFloat(v); return isFinite(x) ? x : (d || 0); }
@@ -2843,7 +2961,8 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     }).join('');
     var s = summary(state);
 
-    host.innerHTML =
+    var pipe = root.SLD_PIPELINE ? root.SLD_PIPELINE.render(state, lang, tt, esc) : '';
+    host.innerHTML = pipe +
       '<div class="card"><div class="card-head"><h2>' + tt('مشروع: مدخلات → تصميم كامل', 'Project: inputs -> full design') + '</h2></div>' +
       '<div class="card-body"><div class="qgrid">' +
       '<label class="f"><span>' + tt('اسم المشروع', 'Project name') + '</span><input id="wz-name" type="text" value="' + esc(w.name) + '"></label>' +
@@ -2876,6 +2995,15 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     bind('wz-floors', 'floors', true);
     bind('wz-height', 'height', true);
     bind('wz-room', 'roomTarget', true);
+
+    host.querySelectorAll('[data-go]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var t = this.getAttribute('data-go');
+        if (t === 'boqtab' || t === 'demand' || t === 'project') state.tab = t;
+        else { state.tab = 'elec'; state.sub = t === 'elec' ? (state.sub || 'quick') : t; }
+        H.save(); H.rerender();
+      });
+    });
 
     var fileEl = host.querySelector('#wz-file');
     host.querySelector('#wz-dxf').addEventListener('click', function () { fileEl.click(); });
@@ -3198,10 +3326,16 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
       return '<option value="' + k + '"' + (d.act === k ? ' selected' : '') + '>' + esc(isAr ? ACT[k].ar : ACT[k].en) + '</option>';
     }).join('');
 
-    var card = function (title, rows) {
+    var howto = function (ref, rule, example) {
+      return '<details class="howto"><summary>' + tt('إزاي اتحسب؟', 'How is this calculated?') + '</summary>' +
+        '<div class="h-ref"><b>' + tt('المرجع:', 'Reference:') + '</b> ' + ref + '</div>' +
+        '<div class="h-rule"><b>' + tt('القاعدة:', 'Rule:') + '</b> ' + rule + '</div>' +
+        '<div class="h-ex"><b>' + tt('مثال من الشاشة:', 'Worked example:') + '</b> <span class="ltr" dir="ltr">' + example + '</span></div></details>';
+    };
+    var card = function (title, rows, how) {
       return '<div class="card"><div class="card-head"><h2>' + title + '</h2></div><div class="card-body"><div class="qres">' +
         rows.map(function (r) { return '<div class="qres-row"><span>' + r[0] + '</span><b><span class="ltr">' + r[1] + '</span></b></div>' + (r[2] ? '<div class="sub">' + r[2] + '</div>' : ''); }).join('') +
-        '</div></div></div>';
+        '</div>' + (how || '') + '</div></div>';
     };
 
     host.innerHTML =
@@ -3227,7 +3361,10 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
         [tt('ديفيوزرات', 'Diffusers'), c.diffusers + '', tt('كل 400 CFM', 'per 400 CFM')],
         [tt('الشيلر', 'Chiller'), c.chillerType, c.tr.toFixed(1) + ' TR → ' + c.chillerKw.toFixed(1) + ' kW ' + tt('كهرباء (COP 3.0)', 'electrical (COP 3.0)')],
         [tt('مياه مبردة', 'CHW'), c.chwFlow.toFixed(2) + ' l/s · DN' + c.dn, '<span class="ltr">l/s = kW ÷ (4.19 × ' + d.chwDT + ')</span>']
-      ]) +
+      ], howto('ASHRAE Fundamentals (CLTD/SCL/CLF) + Carrier Handbook · ASHRAE 62.1 للتهوية',
+        tt('الحمل = U×A×CLTD + A×SHGC×إشعاع + أشخاص + إضاءة + أجهزة + 1.2×l/s×ΔT، والدكت A = Q ÷ v، والمياه l/s = kW ÷ (4.19 × ΔT)',
+           'Load = U·A·CLTD + A·SHGC·irradiance + people + lighting + equipment + 1.2·l/s·ΔT; duct A = Q/v; CHW l/s = kW/(4.19·ΔT)'),
+        c.A + ' m² × ' + c.act.coolWm2 + ' W/m² = ' + c.coolKw.toFixed(1) + ' kW = ' + c.tr.toFixed(1) + ' TR | duct ' + c.ductArea.toFixed(3) + ' m² / ' + d.ductV + ' m/s → Ø' + Math.ceil(c.dia) + ' mm')) +
 
       card(tt('٢) الكهرباء', '2) Electrical'), [
         [tt('الإنارة', 'Lighting'), c.lightKw.toFixed(1) + ' kW · ' + c.lightPoints + ' ' + tt('نقطة', 'points'), c.act.lux + ' lux — ' + tt(c.act.luxSrc, c.act.luxSrc) + ' · ' + c.act.lightWm2 + ' W/m²'],
@@ -3236,7 +3373,10 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
         [tt('الطلب الأقصى (75%)', 'Max demand (75%)'), c.demandKw.toFixed(1) + ' kW', tt('معامل طلب مبدئي — عدّله في تبويب تقدير الأحمال', 'preliminary DF - tune it in Load estimate')],
         [tt('التيار الكلي', 'Total current'), c.amp.toFixed(1) + ' A', '<span class="ltr">kVA = kW ÷ ' + d.pf + '</span>'],
         [tt('المحول', 'Transformer'), c.transformer + ' kVA', tt('+25% هامش', '+25% margin')]
-      ]) +
+      ], howto('EN 12464-1 للإضاءة (lux) · ASHRAE 62.1 للتهوية · NEC 220.42/220.44/440 للمعاملات · IEC 60364-5-52 للسعات',
+        tt('الإنارة = W/m² × المساحة؛ البرايز = المساحة ÷ معدل النشاط؛ الطلب = المتصل × معامل الطلب؛ التيار = kVA×1000 ÷ (√3 × 400)',
+           'Lighting = W/m2 x area; sockets = area / activity rate; demand = connected x DF; current = kVA*1000/(sqrt3*400)'),
+        c.A + ' m² × ' + c.act.lightWm2 + ' W/m² = ' + c.lightKw.toFixed(1) + ' kW | ' + c.A + ' / ' + c.act.socketPerM2 + ' = ' + c.sockets + ' sockets | ' + c.demandKw.toFixed(1) + ' kW → ' + c.amp.toFixed(1) + ' A')) +
 
       card(tt('٣) التيار الخفيف', '3) Low current'), [
         [tt('الكاميرات', 'Cameras'), c.cams + '', tt('كاميرا لكل ', 'one per ') + c.act.camPerM2 + ' m²'],
@@ -3245,7 +3385,10 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
         [tt('سماعات الإنذار', 'Speakers'), c.speakers + '', tt('سماعة لكل 100 م²', 'one per 100 m²')],
         [tt('نقاط داتا', 'Data outlets'), c.dataOutlets + '', tt('نقطة لكل 20 م²', 'one per 20 m²')],
         [tt('أبواب أكسس', 'Access doors'), c.accessDoors + '', tt('باب لكل 400 م²', 'one per 400 m²')]
-      ]) +
+      ], howto('NFPA 72 (كواشف) · BS 5839 (إنذار) · تغطية الكاميرا حسب نوع المكان (ممارسة تصميم/كتالوجات)',
+        tt('عدد الكواشف = المساحة ÷ تغطية الكاشف؛ الكاميرات = المساحة ÷ تغطية الكاميرا؛ التخزين = bitrate × الكاميرات × 86400 × الأيام ÷ 8',
+           'Detectors = area / coverage; cameras = area / camera coverage; storage = bitrate x cameras x 86400 x days / 8'),
+        c.A + ' / ' + c.act.camPerM2 + ' = ' + c.cams + ' cameras | ' + c.A + ' / ' + c.act.detPerM2 + ' = ' + c.detectors + ' detectors | 4 Mbps × ' + c.cams + ' × 86400 × ' + c.days + ' / 8 = ' + Math.ceil(c.storageGb / 1000) + ' TB')) +
 
       perRoomCard(state, lang, tt, esc) +
       '<p class="disclaimer">' + tt('القرارات مبنية على جداول نشاط (كثافات إنارة/تكييف/تهوية/كواشف) مرجعها مذكور تحت كل بند؛ الأرقام تقديرية للتخطيط المبدئي والتصميم النهائي ببرنامج معتمد.', 'Decisions come from activity profiles (lighting/HVAC/ventilation/detector densities) with each source shown; figures are preliminary and final design needs certified software.') + '</p>';
