@@ -490,6 +490,35 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
 .mode-card b { display: block; font-size: 13px; color: #0f172a; margin-bottom: 3px; }
 .mode-card span { display: block; font-size: 11px; color: #475569; line-height: 1.6; }
 .mode-skip { background: none; border: 0; color: #64748b; font-size: 11px; cursor: pointer; padding: 4px 0; }
+
+/* الورقيات */
+.doc-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.doc-chip { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 5px 10px; font-size: 11px; cursor: pointer; color: #334155; }
+.doc-chip.on { background: #0f172a; color: #fff; border-color: #0f172a; }
+.doc-sheet { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 10px; }
+.doc-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; border-bottom: 2px solid #0f172a; padding-bottom: 6px; }
+.doc-logo { font-size: 11px; font-weight: 700; color: #0f172a; max-width: 30%; }
+.doc-title { text-align: center; flex: 1 1 auto; }
+.doc-title b { display: block; font-size: 14px; }
+.doc-title span { font-size: 10px; color: #64748b; }
+.doc-meta { font-size: 10px; color: #334155; text-align: end; }
+.doc-proj { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 10.5px; }
+.doc-proj th { background: #f1f5f9; text-align: start; padding: 4px 6px; border: 1px solid var(--line); width: 18%; font-weight: 600; }
+.doc-proj td { padding: 4px 6px; border: 1px solid var(--line); }
+.doc-body { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.doc-sign { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; font-size: 10.5px; }
+.doc-sign div { border-top: 1px solid #94a3b8; padding-top: 4px; text-align: center; }
+.doc-sign i { display: block; height: 34px; }
+.doc-foot { margin-top: 8px; border-top: 1px solid var(--line); padding-top: 4px; font-size: 9.5px; color: #64748b; text-align: center; }
+@media (max-width: 640px) { .doc-body { grid-template-columns: 1fr; } }
+@media print {
+  body.printing > *:not(main) { display: none !important; }
+  body.printing main > section { display: none !important; }
+  body.printing #view-docs { display: block !important; }
+  body.printing .no-print, body.printing header, body.printing .tabs, body.printing .subtabs { display: none !important; }
+  body.printing .doc-sheet { border: 0; padding: 0; }
+  body.printing .doc-body input, body.printing .doc-body textarea, body.printing .doc-body select { border: 0; border-bottom: 1px dotted #94a3b8; background: #fff; }
+}
 </style>
 </head>
 <body>
@@ -516,6 +545,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
   <button type="button" data-tab="design"></button>
   <button type="button" data-tab="boqtab"></button>
   <button type="button" data-tab="takeoff"></button>
+  <button type="button" data-tab="docs"></button>
   <button type="button" data-tab="codes"></button>
   <button type="button" data-tab="guide"></button>
 </nav>
@@ -582,6 +612,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
 
   <section id="view-boq" hidden><div id="boqHost"></div></section>
 
+  <section id="view-docs" hidden><div id="docsHost"></div></section>
   <section id="view-codes" hidden><div id="codesHost"></div></section>
 
   <section id="view-guide" hidden><div id="guideHost"></div></section>
@@ -3036,6 +3067,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
   /* ---------- شاشة البداية: مسارين ---------- */
   function startScreen() {
     try { if (localStorage.getItem('sldMode')) return; } catch (e) {}
+    try { var q0 = new URLSearchParams(location.search); if (q0.get('tab') || q0.get('form') || q0.get('noskip') === '0') return; } catch (e) {}
     var d = document.createElement('div');
     d.className = 'mode-ov';
     d.innerHTML =
@@ -3061,6 +3093,314 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
   }
 
   root.SLD_PARTIAL = { render: render, startScreen: startScreen, roomCalc: roomCalc, loadCalc: loadCalc, cableCalc: cableCalc, boqCalc: boqCalc };
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+
+/* الورقيات / المكتب الفني: فورمات جاهزة للطباعة والتصدير + شرح استخدام كل فورم */
+(function (root) {
+  var F = [
+    {
+      id: 'ir', ar: 'طلب معاينة', en: 'Inspection Request (IR)', prefix: 'IR',
+      what: 'بتبلّغ الاستشاري إن شغل بمرحلة معينة خلص وجاهز للمعاينة، وبتطلب منه يحضر ويوقّع.',
+      when: 'قبل صب الخرسانة، قبل الردم، قبل تركيب بياض/تشطيبات، بعد تركيب أي نظام (كهرباء/تكييف/حريق) وقبل تغطيته.',
+      who: 'يتعمله المهندس المسؤول بالموقع → يعتمده مدير المشروع (المقاول) → يعاينه الاستشاري.',
+      fields: [
+        ['loc', 'الموقع / البلوك / الدور', 'text'],
+        ['item', 'البند / النشاط', 'text'],
+        ['spec', 'المواصفة المرجعية', 'text'],
+        ['qty', 'الكمية', 'text'],
+        ['ready', 'جاهز للمعاينة بتاريخ', 'date'],
+        ['attach', 'المرفقات', 'text'],
+        ['note', 'ملاحظات', 'textarea']
+      ]
+    },
+    {
+      id: 'mir', ar: 'طلب معاينة مواد', en: 'Material Inspection Request (MIR)', prefix: 'MIR',
+      what: 'طلب معاينة المواد والتوريدات الواردة للموقع قبل استخدامها أو تركيبها.',
+      when: 'أول ما تصل شحنة مواد للموقع (كابلات، لوحات، مواسير، دكتات، كواشف) وقبل التركيب.',
+      who: 'أمين المخزن/المهندس → اعتماد مدير المشروع → معاينة الاستشاري (وأحيانًا المالك).',
+      fields: [
+        ['material', 'اسم المادة / التوريد', 'text'],
+        ['brand', 'الماركة / المصنع', 'text'],
+        ['origin', 'بلد المنشأ', 'text'],
+        ['qty', 'الكمية والوحدة', 'text'],
+        ['po', 'رقم أمر التوريد / الفاتورة', 'text'],
+        ['submittal', 'رقم الـ Material Submittal المعتمد', 'text'],
+        ['delivery', 'تاريخ التوريد', 'date'],
+        ['note', 'ملاحظات', 'textarea']
+      ]
+    },
+    {
+      id: 'wir', ar: 'تقرير معاينة عمل', en: 'Work Inspection Report (WIR)', prefix: 'WIR',
+      what: 'تسجيل نتيجة المعاينة نفسها: مقبول / مقبول بملاحظات / مرفوض، مع أسباب الرفض.',
+      when: 'في نفس جلسة المعاينة بعد الـ IR، أو بعد استلام مرحلة من الباطن.',
+      who: 'المراقب/الاستشاري يكتب النتيجة → يعتمدها مدير المشروع من الطرفين.',
+      fields: [
+        ['irno', 'رقم الـ IR المرتبط', 'text'],
+        ['item', 'البند المعايَن', 'text'],
+        ['result', 'النتيجة', 'select:accepted,accepted_notes,rejected'],
+        ['defects', 'الملاحظات / العيوب', 'textarea'],
+        ['action', 'الإجراء المطلوب', 'text'],
+        ['retest', 'إعادة المعاينة بتاريخ', 'date']
+      ]
+    },
+    {
+      id: 'ms', ar: 'تقديم مواد', en: 'Material Submittal (MS)', prefix: 'MS',
+      what: 'بتقدّم للاستشاري المادة اللي عايز تستخدمها مع كتالوجها ومواصفاتها وشهاداتها، عشان يوافق عليها قبل الشراء.',
+      when: 'قبل الشراء أو التعاقد على أي مادة أو جهاز (لوحات، كابلات، كواشف، دكتات، مضخات).',
+      who: 'المكتب الفني/المشتريات يجهّزه → يعتمده مدير المشروع → الاستشاري (أحيانًا المالك).',
+      fields: [
+        ['material', 'المادة / الجهاز', 'text'],
+        ['brand', 'الماركة المقترحة', 'text'],
+        ['alt', 'بدائل مقترحة', 'text'],
+        ['spec', 'المواصفة / الكود', 'text'],
+        ['datasheet', 'رقم الكتالوج / الداتاشيت', 'text'],
+        ['qty', 'الكمية التقديرية', 'text'],
+        ['note', 'ملاحظات', 'textarea']
+      ]
+    },
+    {
+      id: 'mar', ar: 'طلب اعتماد مادة', en: 'Material Approval Request (MAR)', prefix: 'MAR',
+      what: 'طلب الاعتماد الرسمي للمادة بعد التقديم، وبيعتمد على نتيجة مراجعة الـ MS.',
+      when: 'بعد تقديم الـ MS وقبل التوريد، ولما تحتاج موافقة كتابية بالاستخدام.',
+      who: 'المكتب الفني → مدير المشروع → الاستشاري.',
+      fields: [
+        ['material', 'المادة', 'text'],
+        ['msno', 'رقم الـ MS', 'text'],
+        ['decision', 'القرار المطلوب', 'select:approve,approve_comments,resubmit,reject'],
+        ['note', 'ملاحظات', 'textarea']
+      ]
+    },
+    {
+      id: 'rfi', ar: 'استفسار فني', en: 'Request for Information (RFI)', prefix: 'RFI',
+      what: 'سؤال رسمي للاستشاري عن تعارض في الرسومات أو غموض في المواصفة، وردّه بيبقى مرجع ملزم.',
+      when: 'لما تلاقي تعارض بين المعماري والكهرباء/الميكانيكا، أو بند غير واضح، وقبل ما تشتغل غلط.',
+      who: 'المكتب الفني يكتب → مدير المشروع → الاستشاري للرد.',
+      fields: [
+        ['subject', 'الموضوع', 'text'],
+        ['ref', 'المرجع (رسمة/بند/مواصفة)', 'text'],
+        ['question', 'الاستفسار', 'textarea'],
+        ['proposal', 'المقترح / الحل المقترح', 'textarea'],
+        ['needby', 'مطلوب الرد قبل', 'date']
+      ]
+    },
+    {
+      id: 'ncr', ar: 'تقرير عدم مطابقة', en: 'Non-Conformance Report (NCR)', prefix: 'NCR',
+      what: 'توثيق شغل مخالف للمواصفة أو للكود، مع الإجراء التصحيحي والوقائي.',
+      when: 'لما تلاقي تنفيذ مخالف (مقاس كابل غلط، مسافة كواشف غلط، مادة غير معتمدة).',
+      who: 'الاستشاري أو ضابط الجودة يفتحه → المقاول يرد بالإجراء التصحيحي → اعتماد الاستشاري.',
+      fields: [
+        ['loc', 'الموقع', 'text'],
+        ['desc', 'وصف عدم المطابقة', 'textarea'],
+        ['spec', 'البند/المواصفة المخالفة', 'text'],
+        ['cause', 'السبب الجذري', 'textarea'],
+        ['action', 'الإجراء التصحيحي', 'textarea'],
+        ['close', 'تاريخ الإغلاق', 'date']
+      ]
+    },
+    {
+      id: 'trans', ar: 'خطاب إرسال', en: 'Transmittal', prefix: 'TR',
+      what: 'غلاف رسمي بيرفق مع أي مستند (رسمة، تقديم مواد، تقرير) وبيسجّل مين استلم وإمتى.',
+      when: 'مع كل إرسال مستندات للاستشاري أو المالك، ومع كل تسليم رسمي.',
+      who: 'المكتب الفني يجهّزه → يعتمده مدير المشروع.',
+      fields: [
+        ['to', 'مُرسل إلى', 'text'],
+        ['docs', 'المستندات المرفقة', 'textarea'],
+        ['purpose', 'الغرض', 'select:for_review,for_approval,for_information,for_construction'],
+        ['copies', 'عدد النسخ', 'text'],
+        ['note', 'ملاحظات', 'textarea']
+      ]
+    },
+    {
+      id: 'daily', ar: 'تقرير يومي', en: 'Daily Site Report', prefix: 'DR',
+      what: 'تسجيل شغل اليوم: العمالة، المعدات، الأنشطة، المعوقات، والزيارات.',
+      when: 'كل يوم عمل، وفي نهاية اليوم قبل مغادرة الموقع.',
+      who: 'مهندس الموقع يكتب → مدير المشروع يعتمد.',
+      fields: [
+        ['weather', 'الجو', 'text'],
+        ['labor', 'العمالة (عدد وأصناف)', 'text'],
+        ['equip', 'المعدات', 'text'],
+        ['acts', 'الأنشطة المنفذة', 'textarea'],
+        ['issues', 'معوقات / أحداث', 'textarea'],
+        ['visits', 'زيارات', 'text']
+      ]
+    },
+    {
+      id: 'si', ar: 'تعليمات موقع', en: 'Site Instruction (SI)', prefix: 'SI',
+      what: 'تعليمة رسمية بالتنفيذ أو التعديل، وبتبقى سند للتغيير في التكلفة/الوقت.',
+      when: 'لما الاستشاري/المالك يطلب تغيير أو تنفيذ إضافي أثناء الشغل.',
+      who: 'الاستشاري يصدرها → المقاول يستلمها ويعتمدها.',
+      fields: [
+        ['subject', 'الموضوع', 'text'],
+        ['instr', 'نص التعليمة', 'textarea'],
+        ['impact', 'الأثر (وقت/تكلفة)', 'text'],
+        ['ref', 'مرجع الرسومات', 'text']
+      ]
+    },
+    {
+      id: 'snag', ar: 'قائمة ملاحظات', en: 'Snag / Punch List', prefix: 'SN',
+      what: 'قائمة بالملاحظات الصغيرة المتبقية قبل التسليم النهائي، وبتمشي بند بند لحد الإغلاق.',
+      when: 'قبل التسليم الابتدائي وبعد كل جولة تفتيش.',
+      who: 'الاستشاري/المهندس يكتب → المقاول ينفذ ويغلق → اعتماد الاستشاري.',
+      fields: [
+        ['loc', 'الموقع', 'text'],
+        ['items', 'الملاحظات (سطر لكل ملاحظة)', 'textarea'],
+        ['due', 'مطلوب إنهاءها قبل', 'date']
+      ]
+    }
+  ];
+
+  function ls(k, d) { try { var v = localStorage.getItem(k); return v == null ? d : v; } catch (e) { return d; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function today() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function nextNo(prefix) {
+    var k = 'sldDocNo_' + prefix;
+    var n = parseInt(ls(k, '0'), 10) || 0;
+    n = n + 1; lsSet(k, String(n));
+    return prefix + '-' + String(n).padStart(3, '0');
+  }
+
+  var curForm = null;
+
+  function proj() {
+    return {
+      name: ls('sldProj_name', ''),
+      consultant: ls('sldProj_consultant', ''),
+      contractor: ls('sldProj_contractor', ''),
+      contract: ls('sldProj_contract', ''),
+      client: ls('sldProj_client', '')
+    };
+  }
+
+  function render(host, want) {
+    var q = null;
+    try { q = new URLSearchParams(location.search); } catch (e) {}
+    var startId = want || (q && q.get('form')) || curForm || ls('sldDocForm', 'ir');
+    curForm = startId;
+
+    var chips = F.map(function (f) {
+      return '<button type="button" class="doc-chip' + (f.id === startId ? ' on' : '') + '" data-form="' + f.id + '">' + esc(f.ar) + '</button>';
+    }).join('');
+
+    var p = proj();
+    host.innerHTML =
+      '<div class="card no-print"><div class="card-head"><h2>الورقيات / المكتب الفني</h2></div><div class="card-body">' +
+      '<p class="sub">فورمات جاهزة للتعبئة والطباعة. بيانات المشروع بتتسجل مرة وبتظهر في كل الفورمات، وكل فورم ليه ترقيم مسلسل وتاريخ تلقائي.</p>' +
+      '<div class="pform">' +
+      '<label class="pf"><span>اسم المشروع</span><input id="dp_name" value="' + esc(p.name) + '"></label>' +
+      '<label class="pf"><span>المالك</span><input id="dp_client" value="' + esc(p.client) + '"></label>' +
+      '<label class="pf"><span>الاستشاري</span><input id="dp_consultant" value="' + esc(p.consultant) + '"></label>' +
+      '<label class="pf"><span>المقاول</span><input id="dp_contractor" value="' + esc(p.contractor) + '"></label>' +
+      '<label class="pf"><span>رقم العقد</span><input id="dp_contract" value="' + esc(p.contract) + '"></label>' +
+      '</div></div></div>' +
+      '<div class="doc-chips no-print">' + chips + '</div>' +
+      '<div id="docSheetHost"></div>';
+
+    host.querySelectorAll('.doc-chip').forEach(function (b) {
+      b.addEventListener('click', function () {
+        curForm = b.getAttribute('data-form');
+        lsSet('sldDocForm', curForm);
+        host.querySelectorAll('.doc-chip').forEach(function (x) { x.classList.toggle('on', x === b); });
+        sheet(document.getElementById('docSheetHost'));
+      });
+    });
+    ['name', 'client', 'consultant', 'contractor', 'contract'].forEach(function (k) {
+      var el = document.getElementById('dp_' + k);
+      if (el) el.addEventListener('input', function () {
+        lsSet('sldProj_' + k, this.value);
+        sheet(document.getElementById('docSheetHost'), true);
+      });
+    });
+
+    sheet(document.getElementById('docSheetHost'));
+  }
+
+  function sheet(host, keepValues) {
+    var f = F.filter(function (x) { return x.id === curForm; })[0] || F[0];
+    var key = 'sldDoc_' + f.id;
+    var vals = {};
+    try { vals = JSON.parse(ls(key, '{}')) || {}; } catch (e) { vals = {}; }
+    if (!vals._no) vals._no = ls('sldDocCur_' + f.prefix, nextNo(f.prefix));
+    if (!vals._date) vals._date = today();
+    var p = proj();
+
+    var fields = f.fields.map(function (fl) {
+      var id = 'df_' + fl[0];
+      var v = vals[fl[0]] || '';
+      var wide = fl[2] === 'textarea' ? ' style="grid-column:1/-1"' : '';
+      var input;
+      if (fl[2] === 'textarea') input = '<textarea id="' + id + '" rows="2">' + esc(v) + '</textarea>';
+      else if (fl[2] === 'date') input = '<input id="' + id + '" type="date" value="' + esc(v || today()) + '">';
+      else if (fl[2].indexOf('select:') === 0) {
+        var opts = fl[2].slice(7).split(',');
+        input = '<select id="' + id + '">' + opts.map(function (o) {
+          return '<option value="' + esc(o) + '"' + (o === v ? ' selected' : '') + '>' + esc(o) + '</option>';
+        }).join('') + '</select>';
+      } else input = '<input id="' + id + '" value="' + esc(v) + '">';
+      return '<label class="pf"' + wide + '><span>' + esc(fl[1]) + '</span>' + input + '</label>';
+    }).join('');
+
+    host.innerHTML =
+      '<div class="doc-sheet" id="docSheet">' +
+      '<div class="doc-head">' +
+      '<div class="doc-logo">' + esc(p.contractor || 'المقاول') + '</div>' +
+      '<div class="doc-title"><b>' + esc(f.ar) + '</b><span class="ltr">' + esc(f.en) + '</span></div>' +
+      '<div class="doc-meta"><div><b>رقم:</b> <span class="ltr">' + esc(vals._no) + '</span></div><div><b>التاريخ:</b> <span class="ltr">' + esc(vals._date) + '</span></div></div>' +
+      '</div>' +
+      '<table class="doc-proj"><tr><th>المشروع</th><td>' + esc(p.name || '—') + '</td><th>المالك</th><td>' + esc(p.client || '—') + '</td></tr>' +
+      '<tr><th>الاستشاري</th><td>' + esc(p.consultant || '—') + '</td><th>المقاول</th><td>' + esc(p.contractor || '—') + '</td></tr>' +
+      '<tr><th>رقم العقد</th><td colspan="3">' + esc(p.contract || '—') + '</td></tr></table>' +
+      '<div class="doc-body pform">' + fields + '</div>' +
+      '<div class="doc-sign">' +
+      '<div><span>المُعِد</span><i></i></div>' +
+      '<div><span>مدير المشروع</span><i></i></div>' +
+      '<div><span>الاستشاري</span><i></i></div>' +
+      '</div>' +
+      '<div class="doc-foot"><span class="ltr">' + esc(vals._no) + '</span> · ' + esc(f.ar) + ' · ' + esc(p.name || '') + '</div>' +
+      '</div>' +
+      '<div class="card no-print"><div class="card-body">' +
+      '<div class="srcline"><b>بيعمل إيه:</b> ' + esc(f.what) + '</div>' +
+      '<div class="srcline"><b>امتى تستخدمه:</b> ' + esc(f.when) + '</div>' +
+      '<div class="srcline"><b>مين بيعتمده:</b> ' + esc(f.who) + '</div>' +
+      '<div class="row-btns"><button class="btn primary" type="button" id="docPrint">طباعة / PDF</button>' +
+      '<button class="btn" type="button" id="docNew">فورم جديد (رقم جديد)</button>' +
+      '<button class="btn" type="button" id="docSave">حفظ البيانات</button></div>' +
+      '</div></div>';
+
+    function collect() {
+      var o = { _no: vals._no, _date: vals._date };
+      f.fields.forEach(function (fl) {
+        var el = document.getElementById('df_' + fl[0]);
+        if (el) o[fl[0]] = el.value;
+      });
+      return o;
+    }
+    f.fields.forEach(function (fl) {
+      var el = document.getElementById('df_' + fl[0]);
+      if (el) el.addEventListener('input', function () { lsSet(key, JSON.stringify(collect())); });
+    });
+    document.getElementById('docSave').addEventListener('click', function () {
+      lsSet(key, JSON.stringify(collect()));
+      this.textContent = 'اتحفظ ✓';
+      var b = this;
+      setTimeout(function () { b.textContent = 'حفظ البيانات'; }, 1500);
+    });
+    document.getElementById('docPrint').addEventListener('click', function () {
+      lsSet(key, JSON.stringify(collect()));
+      document.body.classList.add('printing');
+      window.print();
+      setTimeout(function () { document.body.classList.remove('printing'); }, 500);
+    });
+    document.getElementById('docNew').addEventListener('click', function () {
+      lsSet(key, JSON.stringify(collect()));
+      var no = nextNo(f.prefix);
+      lsSet('sldDocCur_' + f.prefix, no);
+      lsSet(key, '{}');
+      sheet(host);
+    });
+  }
+
+  root.SLD_DOCS = { FORMS: F, render: render };
 })(typeof globalThis !== 'undefined' ? globalThis : this);
 
 /* مسار واحد: مدخلات المبنى → غرف → دوائر ولوحات → كابلات وقواطع → ملخص */
@@ -4192,6 +4532,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
       tabDemand: 'تقدير الأحمال',
       tabProject: 'مشروع',
       tabPartial: 'حساب جزئي',
+      tabDocs: 'الورقيات',
       tabDesign: 'تصميم تلقائي',
       tabBoqMain: 'كميات BOQ',
       tabLowc: 'Low Current',
@@ -4346,6 +4687,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
       tabDemand: 'Load estimate',
       tabProject: 'Project',
       tabPartial: 'Partial calc',
+      tabDocs: 'Documents',
       tabDesign: 'Auto design',
       tabBoq: 'BOQ',
       tabLowc: 'Low Current',
@@ -4605,7 +4947,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     document.getElementById('resetBtn').textContent = t('reset');
     document.getElementById('svgBtn').textContent = t('svg');
 
-    var topMap = { elec: 'tabElec', mech: 'tabMech', demand: 'tabDemand', project: 'tabProject', partial: 'tabPartial', design: 'tabDesign', boqtab: 'tabBoqMain', takeoff: 'tabTakeoff', codes: 'tabCodes', guide: 'tabGuide' };
+    var topMap = { elec: 'tabElec', mech: 'tabMech', demand: 'tabDemand', project: 'tabProject', partial: 'tabPartial', docs: 'tabDocs', design: 'tabDesign', boqtab: 'tabBoqMain', takeoff: 'tabTakeoff', codes: 'tabCodes', guide: 'tabGuide' };
     var tabs = document.querySelectorAll('.tabs:not(.subtabs) button');
     for (var i = 0; i < tabs.length; i++) {
       var k = tabs[i].getAttribute('data-tab');
@@ -4635,6 +4977,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     show('view-design', tab === 'design');
     show('view-project', tab === 'project');
     show('view-partial', tab === 'partial');
+    show('view-docs', tab === 'docs');
     show('view-upload', tab === 'takeoff');
     show('view-codes', tab === 'codes');
     show('view-guide', tab === 'guide');
@@ -6044,6 +6387,13 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     catch (e) { h.innerHTML = '<pre>ERR ' + (e && e.message) + '</pre>'; }
   }
 
+  function renderDocs() {
+    var h = document.getElementById('docsHost');
+    if (!h) return;
+    if (!window.SLD_DOCS) { h.innerHTML = '<pre>NOMOD</pre>'; return; }
+    try { SLD_DOCS.render(h); } catch (e) { h.innerHTML = '<pre>ERR ' + (e && e.message) + ' | ' + (e && e.stack || '').split('\n')[1] + '</pre>'; }
+  }
+
   function renderAll() {
     computed = C.compute(state);
     renderShell();
@@ -6057,6 +6407,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     renderDesign();
     renderProject();
     renderPartial();
+    renderDocs();
     renderUpload();
     renderLowc();
     renderCodes();
@@ -6102,6 +6453,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     if (tab === 'design') renderDesign();
     if (tab === 'project') renderProject();
     if (tab === 'partial') renderPartial();
+    if (tab === 'docs') renderDocs();
       if (tab === 'takeoff') { renderUpload(); renderBoq(); }
       if (tab === 'codes') renderCodes();
       if (tab === 'guide') renderGuide();
