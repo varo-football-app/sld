@@ -5,7 +5,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="build" content="12231150">
+<meta name="build" content="12231213">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b2c47">
 <meta name="description" content="أداة MEP: حساب الأحمال والكابلات والقواطع، رسم Single Line Diagram، ميكانيكا (تكييف/سباكة/حريق)، أنظمة ضعيفة، وحصر وكميات.">
@@ -2001,8 +2001,9 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
     s.push(';; SLD Studio — سكربتات الأنظمة (شوب دروينج)');
     s.push(';; المشروع: ' + String(proj).replace(/[^\w\u0600-\u06FF \-_.]/g, ''));
     s.push(';; التشغيل: APPLOAD ثم الأمر المطلوب:');
-    s.push(';;   SLD-LIGHT  SLD-SOCKETS  SLD-FIRE  SLD-CCTV  SLD-DATA  SLD-HVAC  SLD-ALL');
-    s.push(';;   SLD-SHOP-LIGHT  SLD-SHOP-SOCKETS  (شوب دروينج + جدول + بلوك عنوان)');
+    s.push(';;   ELEC-LIGHT  ELEC-SOCKETS  ELEC-FIRE  ELEC-CCTV  ELEC-DATA  MECH-HVAC  ELEC-ALL');
+    s.push(';;   ELEC-SHOP-LIGHT  ELEC-SHOP-SOCKETS  (شوب دروينج + جدول + بلوك عنوان)');
+    s.push(';;   الأسماء القديمة SLD-* شغالة كأسماء بديلة.');
     s.push(';; الطبقات: E-LIGHT E-SOCKET E-FIRE E-CCTV E-DATA M-HVAC TAGS TEXT');
     s.push(';; ==========================================================');
     s.push('(defun sld:lay (n) (if (not (tblsearch "LAYER" n)) (command "_.-LAYER" "_M" n "")))');
@@ -2017,6 +2018,10 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
     s.push('(defun sld:room (r / x y w h) (setq x (car r) y (cadr r) w (caddr r) h (cadddr r)) (sld:box x y w h "TEXT") (sld:txt (+ x 200) (+ y h 300) 250 "TAGS" (nth 4 r)))');
 
     /* توليد جسم دالة نظام */
+    var ALIAS = { 'ELEC-LIGHT': 'SLD-LIGHT', 'ELEC-SOCKETS': 'SLD-SOCKETS', 'ELEC-FIRE': 'SLD-FIRE',
+                  'ELEC-CCTV': 'SLD-CCTV', 'ELEC-DATA': 'SLD-DATA', 'MECH-HVAC': 'SLD-HVAC',
+                  'ELEC-SHOP-LIGHT': 'SLD-SHOP-LIGHT', 'ELEC-SHOP-SOCKETS': 'SLD-SHOP-SOCKETS',
+                  'ELEC-ALL': 'SLD-ALL' };
     function emit(cmdName, layer, bodyLines, header) {
       s.push('');
       s.push(';; ---- ' + header + ' ----');
@@ -2104,12 +2109,12 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
       hvacBody.push('(sld:txt ' + Math.round(r.x + 200) + ' ' + Math.round(r.y + r.W - 500) + ' 200 "TAGS" "' + ('AC ' + nAir + ' diff · 25 m2 each') + '")');
     });
 
-    emit('SLD-LIGHT', 'E-LIGHT', lightBody, 'إنارة: توزيع الوحدات بمسافات وارتفاع');
-    emit('SLD-SOCKETS', 'E-SOCKET', socketBody, 'برايز: التوزيع والمسافات والارتفاع');
-    emit('SLD-FIRE', 'E-FIRE', fireBody, 'إنذار: كواشف ومسار اللوب');
-    emit('SLD-CCTV', 'E-CCTV', cctvBody, 'كاميرات: المواقع والارتفاع');
-    emit('SLD-DATA', 'E-DATA', dataBody, 'داتا: النقاط');
-    emit('SLD-HVAC', 'M-HVAC', hvacBody, 'تكييف: الديفيوزرات');
+    emit('ELEC-LIGHT', 'E-LIGHT', lightBody, 'إنارة: توزيع الوحدات بمسافات وارتفاع');
+    emit('ELEC-SOCKETS', 'E-SOCKET', socketBody, 'برايز: التوزيع والمسافات والارتفاع');
+    emit('ELEC-FIRE', 'E-FIRE', fireBody, 'إنذار: كواشف ومسار اللوب');
+    emit('ELEC-CCTV', 'E-CCTV', cctvBody, 'كاميرات: المواقع والارتفاع');
+    emit('ELEC-DATA', 'E-DATA', dataBody, 'داتا: النقاط');
+    emit('MECH-HVAC', 'M-HVAC', hvacBody, 'تكييف: الديفيوزرات');
 
     /* شوب دروينج: مسقط + جدول + بلوك عنوان */
     function shop(cmd, title, layer) {
@@ -2117,26 +2122,32 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
       s.push(';; ---- ' + title + ' (شوب دروينج) ----');
       s.push('(defun c:' + cmd + ' ( / )');
       s.push('  (sld:prep)');
-      s.push('  (c:' + (cmd === 'SLD-SHOP-LIGHT' ? 'SLD-LIGHT' : 'SLD-SOCKETS') + ')');
+      s.push('  (c:' + (cmd === 'ELEC-SHOP-LIGHT' ? 'ELEC-LIGHT' : 'ELEC-SOCKETS') + ')');
       s.push('  (sld:box 0 -4000 29700 2970 "TEXT")');
       s.push('  (sld:txt 400 -1600 400 "TAGS" "' + title + '")');
       s.push('  (sld:txt 400 -2600 250 "TEXT" "Project: ' + String(proj).replace(/"/g, '') + ' · Scale 1:100 · ' + new Date().toISOString().slice(0, 10) + '")');
       s.push('  (princ "\\n' + cmd + ' تم.")');
       s.push('  (princ))');
     }
-    shop('SLD-SHOP-LIGHT', 'Shop drawing — Lighting layout', 'E-LIGHT');
-    shop('SLD-SHOP-SOCKETS', 'Shop drawing — Socket layout', 'E-SOCKET');
+    shop('ELEC-SHOP-LIGHT', 'Shop drawing — Lighting layout', 'E-LIGHT');
+    shop('ELEC-SHOP-SOCKETS', 'Shop drawing — Socket layout', 'E-SOCKET');
 
     s.push('');
-    s.push(';; ---- SLD-ALL: كل الأنظمة ----');
-    s.push('(defun c:SLD-ALL ( / )');
-    ['SLD-LIGHT', 'SLD-SOCKETS', 'SLD-FIRE', 'SLD-CCTV', 'SLD-DATA', 'SLD-HVAC'].forEach(function (c) {
+    s.push(';; ---- ELEC-ALL / ELEC-RUN: كل الأنظمة ----');
+    s.push('(defun c:ELEC-ALL ( / )');
+    ['ELEC-LIGHT', 'ELEC-SOCKETS', 'ELEC-FIRE', 'ELEC-CCTV', 'ELEC-DATA', 'MECH-HVAC'].forEach(function (c) {
       s.push('  (c:' + c + ')');
     });
     s.push('  (princ "\\nكل الأنظمة تم رسمها.")');
     s.push('  (princ))');
     s.push('');
-    s.push('(princ "\\nSLD Studio LISP loaded: SLD-LIGHT / SLD-SOCKETS / SLD-FIRE / SLD-CCTV / SLD-DATA / SLD-HVAC / SLD-ALL / SLD-SHOP-*")');
+    s.push(';; ---- أسماء بديلة قديمة (تعمل زي الجديدة) ----');
+    Object.keys(ALIAS).forEach(function (nw) {
+      s.push('(defun c:' + ALIAS[nw] + ' ( / ) (c:' + nw + '))');
+    });
+    s.push('(defun c:ELEC-RUN ( / ) (c:ELEC-ALL))');
+    s.push('');
+    s.push('(princ "\\nLISP loaded: ELEC-LIGHT / ELEC-SOCKETS / ELEC-FIRE / ELEC-CCTV / ELEC-DATA / MECH-HVAC / ELEC-ALL (ELEC-RUN) / ELEC-SHOP-LIGHT / ELEC-SHOP-SOCKETS — old SLD-* names still work")');
     s.push('(princ)');
     return { text: s.join('\n'), rooms: P.length };
   }
