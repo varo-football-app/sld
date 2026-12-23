@@ -5,7 +5,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="build" content="12231053">
+<meta name="build" content="12231124">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b2c47">
 <meta name="description" content="أداة MEP: حساب الأحمال والكابلات والقواطع، رسم Single Line Diagram، ميكانيكا (تكييف/سباكة/حريق)، أنظمة ضعيفة، وحصر وكميات.">
@@ -1350,7 +1350,28 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
     return rows;
   }
 
+  /* نصوص المعادلات المعروضة للحاسبة السريعة — لازم تطابق الحساب الفعلي */
+  function traceQuick(q, r) {
+    var three = q.phases === 3;
+    if (r.v == null) r.v = q.voltage || (three ? 400 : 230);
+    if (!isFinite(r.pf)) r.pf = q.pf || 0.85;
+    var f = function (v, d) { return (Math.round(v * Math.pow(10, d)) / Math.pow(10, d)).toFixed(d); };
+    var load;
+    if (q.unit === 'A') {
+      load = 'S = ' + (three ? '√3 × ' + r.v + ' × ' : r.v + ' × ') + f(q.value, 1) + ' = ' + f(r.kva, 1) + ' kVA (من التيار مباشرة، مفيش قسمة على pf)';
+    } else if (q.unit === 'kVA') {
+      load = 'S = ' + f(q.value, 1) + ' kVA كما هي (مفيش قسمة على pf) · P = ' + f(r.kva, 1) + ' × ' + f(r.pf, 2) + ' = ' + f(r.kw, 1) + ' kW';
+    } else if (q.unit === 'HP') {
+      load = 'P = ' + f(q.value, 1) + ' HP × 0.7457 = ' + f(r.kw, 1) + ' kW · S = ' + f(r.kw, 1) + ' ÷ ' + f(r.pf, 2) + ' = ' + f(r.kva, 1) + ' kVA';
+    } else {
+      load = 'S = P ÷ pf = ' + f(q.value, 1) + ' ÷ ' + f(r.pf, 2) + ' = ' + f(r.kva, 1) + ' kVA (قسمة واحدة على pf)';
+    }
+    var cur = 'I = S ÷ (' + (three ? '√3 × ' + r.v : String(r.v)) + ') = ' + f(r.kva * 1000, 0) + ' ÷ (' + (three ? '√3 × ' + r.v : String(r.v)) + ') = ' + f(r.ib, 1) + ' A';
+    return { load: load, cur: cur };
+  }
+
   return {
+    traceQuick: traceQuick,
     design: design,
     boq: boq,
     compute: compute,
@@ -1743,6 +1764,194 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
   root.SLD_IN = { render: render };
 })(typeof globalThis !== 'undefined' ? globalThis : this);
 </script>
+<script>/* جسر أوتوكاد: تصدير DXF منظم بالطبقات والوحدات (mm)، وتوليد سكربت AutoLISP
+   يرسم الـSLD جوه أوتوكاد بنفس الطبقات. */
+(function (root) {
+  function r1(v) { return Math.round(v * 10) / 10; }
+  function escLisp(s) { return String(s == null ? '' : s).replace(/\\/g, '\\\\').replace(/"/g, '\\"'); }
+
+  /* ---------- DXF ---------- */
+  function dxfHeader() {
+    return ['0', 'SECTION', '2', 'HEADER',
+      '9', '$ACADVER', '1', 'AC1015',
+      '9', '$INSUNITS', '70', '4',      /* 4 = millimetres */
+      '9', '$MEASUREMENT', '70', '1',
+      '0', 'ENDSEC'];
+  }
+
+  function dxfLayers(names) {
+    var out = ['0', 'SECTION', '2', 'TABLES', '0', 'TABLE', '2', 'LAYER', '70', String(names.length)];
+    names.forEach(function (n) {
+      out.push('0', 'LAYER', '2', n, '70', '0', '62', '7', '6', 'CONTINUOUS');
+    });
+    out.push('0', 'ENDTAB', '0', 'ENDSEC');
+    return out;
+  }
+
+  function dxfBlocks() {
+    /* بلوك القاطع: مربع + خطين */
+    var out = ['0', 'SECTION', '2', 'BLOCKS'];
+    function block(name, draw) {
+      out.push('0', 'BLOCK', '8', '0', '2', name, '70', '0', '10', '0', '20', '0', '30', '0', '3', name);
+      draw(out);
+      out.push('0', 'ENDBLK');
+    }
+    block('BREAKER', function (o) {
+      o.push('0', 'LWPOLYLINE', '8', 'BREAKERS', '90', '4', '70', '1',
+        '10', '0', '20', '0', '10', '600', '20', '0', '10', '600', '20', '300', '10', '0', '20', '300');
+      o.push('0', 'LINE', '8', 'BREAKERS', '10', '0', '20', '150', '11', '600', '21', '150');
+    });
+    block('BUSBAR', function (o) {
+      o.push('0', 'LWPOLYLINE', '8', 'BUSBAR', '90', '4', '70', '1',
+        '10', '0', '20', '0', '10', '1000', '20', '0', '10', '1000', '20', '80', '10', '0', '20', '80');
+    });
+    out.push('0', 'ENDSEC');
+    return out;
+  }
+
+  function text(o, x, y, h, layer, str) {
+    o.push('0', 'TEXT', '8', layer, '10', String(r1(x)), '20', String(r1(y)), '40', String(h), '1', String(str == null ? '' : str));
+  }
+  function line(o, x1, y1, x2, y2, layer) {
+    o.push('0', 'LINE', '8', layer, '10', String(r1(x1)), '20', String(r1(y1)), '11', String(r1(x2)), '21', String(r1(y2)));
+  }
+  function insert(o, x, y, layer, name, sx) {
+    o.push('0', 'INSERT', '8', layer, '2', name, '10', String(r1(x)), '20', String(r1(y)),
+      '41', String(sx || 1), '42', String(sx || 1), '43', '1');
+  }
+
+  /* يرسم شجرة اللوحات: كل لوحة مستطيل بباص بار وقاطع، والمغذيات خطوط */
+  function dxfFromStudio(list, L, byId, tagOf) {
+    var o = dxfHeader().concat(dxfLayers(['0', 'PANELS', 'BUSBAR', 'BREAKERS', 'CABLES', 'TEXT', 'TAGS']));
+    o = o.concat(dxfBlocks());
+    o.push('0', 'SECTION', '2', 'ENTITIES');
+    var K = 10;   /* 1 وحدة تخطيط = 10 مم على الورق (scale 1:10) */
+    /* المغذيات */
+    list.forEach(function (p) {
+      var par = null;
+      for (var i = 0; i < list.length; i++) {
+        if ((list[i].node.children || []).some(function (c) { return c.id === p.node.id; })) { par = list[i]; break; }
+      }
+      if (!par) return;
+      var a = L.pos[par.node.id], b = L.pos[p.node.id];
+      var x1 = (a.x + a.w / 2) * K, y1 = -(a.y + a.h) * K, x2 = (b.x + b.w / 2) * K, y2 = -(b.y) * K;
+      var my = (y1 + y2) / 2;
+      line(o, x1, y1, x1, my, 'CABLES');
+      line(o, x1, my, x2, my, 'CABLES');
+      line(o, x2, my, x2, y2, 'CABLES');
+      var r = byId[p.node.id] || {};
+      text(o, (x1 + x2) / 2 - 900, my + 120, 140, 'CABLES', (r.cableShort || '') + ' @' + r1(r.lengthM || 0) + 'm');
+      text(o, (x1 + x2) / 2 - 900, my - 80, 140, 'BREAKERS', (r.breaker || '') + 'A');
+    });
+    /* اللوحات */
+    list.forEach(function (p, i) {
+      var pos = L.pos[p.node.id], r = byId[p.node.id] || {};
+      var x = pos.x * K, y = -(pos.y + pos.h) * K, w = pos.w * K, h = pos.h * K;
+      o.push('0', 'LWPOLYLINE', '8', 'PANELS', '90', '4', '70', '1',
+        '10', String(r1(x)), '20', String(r1(y)),
+        '10', String(r1(x + w)), '20', String(r1(y)),
+        '10', String(r1(x + w)), '20', String(r1(y + h)),
+        '10', String(r1(x)), '20', String(r1(y + h)));
+      insert(o, x + w / 2 - 300, y + h - 500, 'BUSBAR', 'BUSBAR', 0.6 * (w / 1000));
+      insert(o, x + 200, y + 200, 'BREAKERS', 'BREAKER', 0.8);
+      text(o, x + 200, y + h - 300, 180, 'TAGS', tagOf(p.node.name, i));
+      text(o, x + 200, y + h - 600, 160, 'TEXT', p.node.name || '');
+      text(o, x + 200, y + h - 900, 140, 'TEXT', (r.breaker || '—') + 'A · ' + r1(r.dkw || 0) + ' kW');
+    });
+    o.push('0', 'ENDSEC', '0', 'EOF');
+    return o.join('\n');
+  }
+
+  /* ---------- AutoLISP ---------- */
+  function lispFromStudio(list, L, byId, tagOf, projectName) {
+    var s = [];
+    s.push(';; SLD Studio — سكربت رسم جوه أوتوكاد');
+    s.push(';; التشغيل: APPLOAD الملف، وبعدين اكتب الأمر SLD-DRAW');
+    s.push('(defun c:SLD-DRAW ( / old-osmode K mm)');
+    s.push('  (setq old-osmode (getvar "OSMODE"))');
+    s.push('  (setvar "OSMODE" 0)');
+    s.push('  (setq K 10)');
+    s.push('  ;; الطبقات');
+    ['PANELS', 'BUSBAR', 'BREAKERS', 'CABLES', 'TEXT', 'TAGS'].forEach(function (ly) {
+      s.push('  (if (not (tblsearch "LAYER" "' + ly + '")) (command "_.-LAYER" "_M" "' + ly + '" ""))');
+    });
+    s.push('  (command "_.-LAYER" "_S" "PANELS" "")');
+    s.push('  ;; اسم المشروع: ' + escLisp(projectName || ''));
+    list.forEach(function (p, i) {
+      var pos = L.pos[p.node.id], r = byId[p.node.id] || {};
+      var x = Math.round(pos.x * 10), y = Math.round(-(pos.y + pos.h) * 10), w = Math.round(pos.w * 10), h = Math.round(pos.h * 10);
+      s.push('  ;; لوحة ' + escLisp(tagOf(p.node.name, i)) + ' — ' + escLisp(p.node.name || ''));
+      s.push('  (command "_.-LAYER" "_S" "PANELS" "")');
+      s.push('  (command "_.RECTANG" (list ' + x + ' ' + y + ') (list ' + (x + w) + ' ' + (y + h) + '))');
+      s.push('  (command "_.-LAYER" "_S" "BUSBAR" "")');
+      s.push('  (command "_.RECTANG" (list ' + (x + 20) + ' ' + (y + h - 260) + ') (list ' + (x + w - 20) + ' ' + (y + h - 180) + '))');
+      s.push('  (command "_.-LAYER" "_S" "BREAKERS" "")');
+      s.push('  (command "_.RECTANG" (list ' + (x + 40) + ' ' + (y + 40) + ') (list ' + (x + 260) + ' ' + (y + 160) + '))');
+      s.push('  (command "_.-LAYER" "_S" "TAGS" "")');
+      s.push('  (command "_.TEXT" (list ' + (x + 40) + ' ' + (y + h - 380) + ') 180 0 "' + escLisp(tagOf(p.node.name, i)) + '")');
+      s.push('  (command "_.-LAYER" "_S" "TEXT" "")');
+      s.push('  (command "_.TEXT" (list ' + (x + 40) + ' ' + (y + h - 620) + ') 150 0 "' + escLisp(p.node.name || '') + '")');
+      s.push('  (command "_.TEXT" (list ' + (x + 40) + ' ' + (y + h - 820) + ') 140 0 "' + escLisp((r.breaker || '') + 'A ' + r1(r.dkw || 0) + 'kW') + '")');
+    });
+    /* المغذيات */
+    s.push('  (command "_.-LAYER" "_S" "CABLES" "")');
+    list.forEach(function (p) {
+      var par = null;
+      for (var i = 0; i < list.length; i++) {
+        if ((list[i].node.children || []).some(function (c) { return c.id === p.node.id; })) { par = list[i]; break; }
+      }
+      if (!par) return;
+      var a = L.pos[par.node.id], b = L.pos[p.node.id];
+      var x1 = Math.round((a.x + a.w / 2) * 10), y1 = Math.round(-(a.y + a.h) * 10);
+      var x2 = Math.round((b.x + b.w / 2) * 10), y2 = Math.round(-(b.y) * 10);
+      var my = Math.round((y1 + y2) / 2);
+      s.push('  (command "_.LINE" (list ' + x1 + ' ' + y1 + ') (list ' + x1 + ' ' + my + ') "")');
+      s.push('  (command "_.LINE" (list ' + x1 + ' ' + my + ') (list ' + x2 + ' ' + my + ') "")');
+      s.push('  (command "_.LINE" (list ' + x2 + ' ' + my + ') (list ' + x2 + ' ' + y2 + ') "")');
+    });
+    s.push('  (setvar "OSMODE" old-osmode)');
+    s.push('  (princ "\\nتم رسم الـSLD.")');
+    s.push('  (princ))');
+    return s.join('\n');
+  }
+
+  /* LISP يستخرج الغرف من الرسمة الحالية ويكتبها CSV جوه أوتوكاد */
+  function lispRoomExport() {
+    return [
+      ';; SLD Studio — استخراج الغرف من الرسمة الحالية',
+      ';; التشغيل: APPLOAD ثم اكتب ROOM-EXPORT — بيكتب ملف rooms.csv في مجلد المستندات',
+      '(defun c:ROOM-EXPORT ( / ss i e ed pts f name x1 y1 x2 y2 a b)',
+      '  (setq ss (ssget "_X" (list (cons 0 "LWPOLYLINE"))))',
+      '  (setq f (open (strcat (getvar "MYDOCUMENTSPREFIX") "rooms.csv") "w"))',
+      '  (write-line "name,length_m,width_m,area_m2" f)',
+      '  (setq i 0)',
+      '  (if ss',
+      '    (repeat (sslength ss)',
+      '      (setq e (ssname ss i) ed (entget e))',
+      '      (setq pts (mapcar (function cdr) (vl-remove-if-not (function (lambda (x) (= (car x) 10))) ed)))',
+      '      (setq x1 1e99 y1 1e99 x2 -1e99 y2 -1e99)',
+      '      (foreach p pts',
+      '        (if (< (car p) x1) (setq x1 (car p)))',
+      '        (if (> (car p) x2) (setq x2 (car p)))',
+      '        (if (< (cadr p) y1) (setq y1 (cadr p)))',
+      '        (if (> (cadr p) y2) (setq y2 (cadr p)))',
+      '      )',
+      '      (setq a (/ (- x2 x1) 1000.0) b (/ (- y2 y1) 1000.0))',
+      '      (setq name (strcat "ROOM-" (itoa (1+ i))))',
+      '      (write-line (strcat name "," (rtos a 2 2) "," (rtos b 2 2) "," (rtos (* a b) 2 2)) f)',
+      '      (setq i (1+ i))',
+      '    )',
+      '  )',
+      '  (close f)',
+      '  (princ (strcat "\\nتم تصدير " (itoa i) " غرفة إلى rooms.csv"))',
+      '  (princ))',
+      ''
+    ].join('\n');
+  }
+
+  root.SLD_ACAD = { dxfFromStudio: dxfFromStudio, lispFromStudio: lispFromStudio, lispRoomExport: lispRoomExport };
+})(typeof window !== 'undefined' ? window : this);
+</script>
 <script>/* SLD Studio: كانفس غامق بشبكة، بلوكات لوحات بتاجات، باص بارات، مغذيات بليدچنز،
    سريان متحرك، بانية شجرة على الشمال، سجل أخطاء/تحذيرات بمعادلاته، وتصدير SVG/DXF/CSV. */
 (function (root) {
@@ -1939,7 +2148,8 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
       '<button class="btn sm" type="button" data-st="boq">BOQ شيت</button>' +
       '<button class="btn sm" type="button" data-st="total">كل المشروع</button>' +
       '<button class="btn sm" type="button" id="stSvg">تحميل SVG</button>' +
-      '<button class="btn sm" type="button" id="stDxf">تصدير DXF</button>' +
+      '<button class="btn sm" type="button" id="stDxf">تصدير DXF (طبقات)</button>' +
+      '<button class="btn sm" type="button" id="stLisp">سكربت LISP للرسم</button>' +
       '<button class="btn sm" type="button" id="stCsv">جدول المغذيات CSV</button>' +
       '<button class="btn sm" type="button" id="stFit">ملاءمة الشاشة</button>' +
       '</div></div>' +
@@ -1987,10 +2197,22 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
       var blob = new Blob([el.outerHTML], { type: 'image/svg+xml;charset=utf-8' });
       var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'sld-studio.svg'; a.click();
     });
+    var lispBtn = document.getElementById('stLisp');
+    if (lispBtn) lispBtn.addEventListener('click', function () {
+      if (!root.SLD_ACAD) return;
+      var txt = root.SLD_ACAD.lispFromStudio(list, L, byId, tagOf, (state.project && state.project.name) || '');
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([txt], { type: 'text/plain;charset=utf-8' }));
+      a.download = 'sld-studio.lsp'; a.click();
+    });
     var dx = document.getElementById('stDxf');
     if (dx) dx.addEventListener('click', function () {
-      if (root.SLD_DXF && root.SLD_DXF.fromStudio) {
-        try { root.SLD_DXF.fromStudio(list, L, byId, tagOf); return; } catch (e) {}
+      if (root.SLD_ACAD) {
+        var txt = root.SLD_ACAD.dxfFromStudio(list, L, byId, tagOf);
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([txt], { type: 'application/dxf' }));
+        a.download = 'sld-studio.dxf'; a.click();
+        return;
       }
       /* DXF مبسط: بلوكات + خطوط المغذيات */
       var out = ['0', 'SECTION', '2', 'ENTITIES'];
