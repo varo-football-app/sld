@@ -2,6 +2,10 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
+<meta name="build" content="12231008">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b2c47">
 <meta name="description" content="أداة MEP: حساب الأحمال والكابلات والقواطع، رسم Single Line Diagram، ميكانيكا (تكييف/سباكة/حريق)، أنظمة ضعيفة، وحصر وكميات.">
@@ -5171,6 +5175,13 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
   var lang = 'ar';
   var tab = 'elec';
   var sub = 'quick';
+  var SECTIONS = {
+    general: ['project', 'partial', 'design', 'boqtab', 'docs', 'codes', 'guide'],
+    elec: ['lighting', 'sockets', 'cables', 'panels', 'earthing', 'sld', 'lowc', 'demand', 'takeoff', 'boqE'],
+    mech: ['load', 'hvac', 'plumb', 'air', 'units', 'fire', 'boqM']
+  };
+  var ELEC_SUB = { cables: 'quick', panels: 'panels', sld: 'sld', lowc: 'lowc' };
+  var MECH_TAB = { load: 'load', hvac: 'hvac', plumb: 'plumb', air: 'air', units: 'chiller', fire: 'fire' };
   var svgW = 800, svgH = 600, zoomMode = 'fit', zoom = 1;
 
   /* ---------------- helpers ---------------- */
@@ -5270,13 +5281,6 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     document.getElementById('resetBtn').textContent = t('reset');
     document.getElementById('svgBtn').textContent = t('svg');
 
-    var SECTIONS = {
-      general: ['project', 'partial', 'design', 'boqtab', 'docs', 'codes', 'guide'],
-      elec: ['lighting', 'sockets', 'cables', 'panels', 'earthing', 'sld', 'lowc', 'demand', 'takeoff', 'boqE'],
-      mech: ['load', 'hvac', 'plumb', 'air', 'units', 'fire', 'boqM']
-    };
-    var ELEC_SUB = { cables: 'quick', panels: 'panels', sld: 'sld', lowc: 'lowc' };
-    var MECH_TAB = { load: 'load', hvac: 'hvac', plumb: 'plumb', air: 'air', units: 'chiller', fire: 'fire' };
     if (ELEC_SUB[tab]) sub = ELEC_SUB[tab];
     if (MECH_TAB[tab]) { state.mech = state.mech || {}; state.mech.tab = MECH_TAB[tab]; }
     var foundSec = null;
@@ -6824,6 +6828,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
       var b = e.target.closest('button[data-tab]');
       if (!b) return;
       tab = b.getAttribute('data-tab');
+      try {
       renderShell();
       if (MECH_TAB[tab]) renderMech();
     if (tab === 'demand') renderDemand();
@@ -6836,6 +6841,10 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
       if (tab === 'takeoff') { renderUpload(); renderBoq(); }
       if (tab === 'codes') renderCodes();
       if (tab === 'guide') renderGuide();
+      } catch (e1) {
+        var hh = document.getElementById('socketsHost');
+        if (hh) hh.innerHTML = '<pre>ERR click ' + (e1 && e1.message) + ' | ' + ((e1 && e1.stack || '').split('\n')[1] || '') + '</pre>';
+      }
     });
     document.querySelector('.subtabs').addEventListener('click', function (e) {
       var b = e.target.closest('button[data-sub]');
@@ -6972,6 +6981,13 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     normalizeSettings();
     renderAll();
     bindEvents();
+    try {
+      var bm = document.querySelector('meta[name="build"]');
+      if (bm && bm.content) {
+        var sub2 = document.getElementById('appSub');
+        if (sub2) sub2.textContent = sub2.textContent + ' · ' + bm.content;
+      }
+    } catch (e) {}
     if (window.SLD_PARTIAL && SLD_PARTIAL.startScreen) SLD_PARTIAL.startScreen();
   }
 
