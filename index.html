@@ -5,7 +5,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="build" content="12231029">
+<meta name="build" content="12231032">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b2c47">
 <meta name="description" content="أداة MEP: حساب الأحمال والكابلات والقواطع، رسم Single Line Diagram، ميكانيكا (تكييف/سباكة/حريق)، أنظمة ضعيفة، وحصر وكميات.">
@@ -6078,7 +6078,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
     elec: ['lighting', 'sockets', 'cables', 'panels', 'earthing', 'sld', 'lowc', 'lcfa', 'lccctv', 'lcdata', 'lcpa', 'demand', 'takeoff', 'boqE'],
     mech: ['load', 'hvac', 'plumb', 'air', 'units', 'fire', 'boqM']
   };
-  var ELEC_SUB = { cables: 'quick', panels: 'panels', sld: 'sld', lowc: 'lowc' };
+  var ELEC_SUB = { cables: 'quick', panels: 'panels', sld: 'sld', lowc: 'lowc', lcfa: 'lcfa', lccctv: 'lccctv', lcdata: 'lcdata', lcpa: 'lcpa' };
   var LC_SYS = { lcfa: 'fa', lccctv: 'cctv', lcdata: 'data', lcpa: 'pa' };
   var MECH_TAB = { load: 'load', hvac: 'hvac', plumb: 'plumb', air: 'air', units: 'chiller', fire: 'fire' };
   var svgW = 800, svgH = 600, zoomMode = 'fit', zoom = 1;
