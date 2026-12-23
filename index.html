@@ -5,7 +5,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="build" content="12231434">
+<meta name="build" content="12231436">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b2c47">
 <meta name="description" content="أداة MEP: حساب الأحمال والكابلات والقواطع، رسم Single Line Diagram، ميكانيكا (تكييف/سباكة/حريق)، أنظمة ضعيفة، وحصر وكميات.">
@@ -2909,13 +2909,18 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
           }
         }
       }
-      if (opt.cctv && c.cam) P.push(sym('cam', X + RW - 6, Y + 8));
-      if (opt.data && c.data) {
+      var tight = (RH < 26) || (RW < 30) || (c.lights >= 4 && RH < 34);
+      if (opt.cctv && c.cam && !tight) P.push(sym('cam', X + RW - 6, Y + 8));
+      if (opt.data && c.data && !tight) {
         var dn2 = fit(c.data); for (var m1 = 0; m1 < dn2; m1++) P.push(sym('data', X + 4.2, Y + 11 + Math.max(4, RH - 20) * (m1 + 0.5) / dn2));
       }
       if (opt.light && c.lights) {
         var LPx = lightPlan(r, c.act);
-        LBL.push('<text x="' + (X + RW / 2) + '" y="' + (planMode ? (Y + 9.6) : (Y + 4.6)) + '" text-anchor="middle" font-size="2" font-weight="700" fill="#0b5c2e"' + halo + '>\u2067' + LPx.N + ' كشاف · ' + LPx.lux + ' lux · ' + n1(LPx.sx) + '×' + n1(LPx.sy) + ' م\u2069</text>');
+        var ly2 = planMode ? (Y + 9.6) : (Y + 4.6), lf = RW >= 36 ? 2 : 1.7;
+        var hz2 = planMode ? ' paint-order="stroke" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"' : '';
+        LBL.push('<text x="' + (X + RW - 3) + '" y="' + ly2 + '" text-anchor="end" font-size="' + lf + '" font-weight="700" fill="#0b5c2e"' + hz2 + '>' + LPx.N + ' كشاف</text>');
+        if (RW >= 36) LBL.push('<text x="' + (X + RW / 2) + '" y="' + ly2 + '" text-anchor="middle" font-size="' + lf + '" fill="#3c6b52"' + hz2 + '>' + LPx.lux + ' lux</text>');
+        LBL.push('<text x="' + (X + 3) + '" y="' + ly2 + '" text-anchor="start" font-size="' + lf + '" fill="#3c6b52"' + hz2 + '>' + n1(LPx.sx) + '×' + n1(LPx.sy) + ' م</text>');
       }
       if (crowded) P.push('<text x="' + (X + 1.5) + '" y="' + (Y + RH - 1.6) + '" text-anchor="start" font-size="2" fill="#8a5a00">×' + (c.lights + c.socks + c.det + c.data + c.cam) + '</text>');
       /* مقاسات الأوضة — بس لو الأوضة كبيرة كفاية على الورق */
