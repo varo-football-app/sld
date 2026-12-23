@@ -5,7 +5,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="build" content="12231048">
+<meta name="build" content="12231050">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b2c47">
 <meta name="description" content="أداة MEP: حساب الأحمال والكابلات والقواطع، رسم Single Line Diagram، ميكانيكا (تكييف/سباكة/حريق)، أنظمة ضعيفة، وحصر وكميات.">
@@ -5127,14 +5127,13 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
       a.href = URL.createObjectURL(new Blob(['\ufeff' + text], { type: 'text/csv;charset=utf-8' }));
       a.download = 'feeders.csv'; a.click();
     });
-  }
-
-  Array.prototype.forEach.call(host.querySelectorAll('[data-st]'), function (b) {
-    b.addEventListener('click', function () {
-      view = b.getAttribute('data-st');
-      render(host, state, computed, hooks);
+    Array.prototype.forEach.call(host.querySelectorAll('[data-st]'), function (b) {
+      b.addEventListener('click', function () {
+        view = b.getAttribute('data-st');
+        render(host, state, computed, hooks);
+      });
     });
-  });
+  }
 
   root.SLD_STUDIO = { render: render, panelsOf: panelsOf };
 })(typeof window !== 'undefined' ? window : this);
