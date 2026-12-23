@@ -82,19 +82,26 @@ body { padding-bottom: 40px; }
   gap: 4px;
   background: #fff;
   border-bottom: 1px solid var(--line);
-  padding: 6px 10px;
-  overflow-x: auto;
+  padding: 6px 8px;
+  flex-wrap: wrap;
+  row-gap: 4px;
 }
 .tabs button {
   flex: 0 0 auto;
+  min-height: 34px;
   background: transparent;
   border: 0;
   border-radius: 8px;
-  padding: 8px 14px;
-  font-size: 13px;
+  padding: 7px 11px;
+  font-size: 12.5px;
   font-family: inherit;
   color: var(--ink-2);
   cursor: pointer;
+}
+@media (max-width: 480px) {
+  .tabs { padding: 6px 6px; gap: 3px; }
+  .tabs button { padding: 6px 9px; font-size: 12px; }
+  .sections button { font-size: 12px; padding: 6px 2px; }
 }
 .tabs button.on { background: #e0f2fe; color: #075985; font-weight: 700; }
 
