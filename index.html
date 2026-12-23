@@ -5,7 +5,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="build" content="12231130">
+<meta name="build" content="12231143">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b2c47">
 <meta name="description" content="أداة MEP: حساب الأحمال والكابلات والقواطع، رسم Single Line Diagram، ميكانيكا (تكييف/سباكة/حريق)، أنظمة ضعيفة، وحصر وكميات.">
@@ -588,6 +588,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
 .modal[hidden]{display:none}
 .modal-box{background:#fff;border-radius:12px;max-width:960px;width:100%;padding:10px;box-shadow:0 20px 50px rgba(0,0,0,.35)}
 .modal-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+.imp-status{background:#eef4ff;border:1px solid #c9d8f2;color:#1b3a5c;border-radius:8px;padding:8px 10px;font-size:12px;margin:6px 0}
 </style>
 </head>
 <body>
@@ -4882,7 +4883,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
       '<p class="sub">ارفع ملف DXF (AutoCAD 2000 أو أحدث). البرنامج بياخد كل بوليلاين مغلق كغرفة، واسم الغرفة من النص اللي جواها، وبيحسب الأبعاد والمساحة من الإحداثيات. راجع الجدول وعدّل الاسم/المساحة وبعدين أضفهم لجدول الغرف.</p>' +
       '<p class="sub"><b>ملف DWG؟</b> المتصفح مابيقراهوش. من أوتوكاد: Save As → AutoCAD DXF (*.dxf) وارفع الملف ده.</p>' +
       '<div class="qgrid">' +
-      '<label class="f"><span>ملف DXF</span><input id="' + IDF + '" type="file" accept=".dxf,.csv,text/plain"></label>' +
+      '<label class="f"><span>ملف DXF أو CSV (الحد الأقصى 25 ميجابايت)</span><input id="' + IDF + '" type="file" accept=".dxf,.DXF,.csv,.CSV,.dwg,.DWG,application/dxf,text/plain"></label>' +
       '<label class="f"><span>وحدة الرسمة</span><select id="' + IDU + '">' +
       '<option value="auto">تلقائي (تقدير)</option><option value="mm">مم mm</option><option value="cm">سم cm</option><option value="m">متر m</option>' +
       '</select></label>' +
@@ -4965,17 +4966,47 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
       if (cl) cl.addEventListener('click', function () { host.__dxfLast = null; draw(); });
     }
 
+    var MAXB = 25 * 1024 * 1024;
+    function status(msg, cls) {
+      var o = document.getElementById(IDO);
+      if (o) o.innerHTML = '<div class="imp-status' + (cls ? ' ' + cls : '') + '">' + msg + '</div>';
+    }
     function read() {
       var f = fileEl.files && fileEl.files[0];
       if (!f) return;
+      var nm = (f.name || '').toLowerCase();
+      /* DWG: رسالة فورية بدل فشل صامت */
+      if (/\.dwg$/.test(nm)) {
+        host.__dxfLast = { error: 'DWG مش مدعوم لسه. من أوتوكاد: Save As → AutoCAD DXF (*.dxf) وارفع الـDXF، أو استخدم أداة ROOM-EXPORT اللي تحت وتطلعلك CSV ترفعه هنا.' };
+        draw(); return;
+      }
+      if (!/\.(dxf|csv)$/.test(nm)) {
+        host.__dxfLast = { error: 'الصيغة مش مدعومة (' + (f.name || '') + '). المسموح: DXF أو CSV. لو الملف DWG حوّله DXF من أوتوكاد.' };
+        draw(); return;
+      }
+      if (f.size > MAXB) {
+        host.__dxfLast = { error: 'الملف كبير: ' + (Math.round(f.size / 1048576 * 10) / 10) + ' ميجابايت والحد الأقصى 25 ميجابايت. قلّل محتوى الرسمة أو اقفل الطبقات الزيادة وصدّر تاني.' };
+        draw(); return;
+      }
+      status('بيقرأ الملف (' + (Math.round(f.size / 1024)) + ' كيلوبايت)…');
       var fr = new FileReader();
+      fr.onerror = function () {
+        host.__dxfLast = { error: 'مش قادر أقرأ الملف — جرّب تفتحه من جديد أو تصدّره من أوتوكاد تاني.' };
+        draw();
+      };
+      fr.onprogress = function (e) {
+        if (e.lengthComputable) status('بيقرأ… ' + Math.round(e.loaded / e.total * 100) + '%');
+      };
       fr.onload = function () {
         var txt = String(fr.result || '');
-        var isCsv = /\.csv$/i.test(f.name) || (/^(name|room|اسم)/i.test(txt.split(/\r?\n/)[0] || '') && txt.indexOf('LWPOLYLINE') < 0);
-        try { host.__dxfLast = isCsv ? analyseCsv(txt) : analyse(txt, unitEl.value); }
-        catch (e) { host.__dxfLast = { error: 'الملف مش مقروء: ' + (e && e.message) }; }
-        /* إعادة رسم التطبيق كله عشان الجدول يظهر في النسخة الحالية من الكارت */
-        if (hooks && hooks.rerender) hooks.rerender(); else draw();
+        if (!txt.trim()) { host.__dxfLast = { error: 'الملف فاضي أو مش نص — تأكد إنه DXF مش DWG.' }; draw(); return; }
+        var isCsv = /\.csv$/i.test(nm) || (/^(name|room|اسم)/i.test(txt.split(/\r?\n/)[0] || '') && txt.indexOf('LWPOLYLINE') < 0);
+        status('بيحلل الرسمة…');
+        setTimeout(function () {
+          try { host.__dxfLast = isCsv ? analyseCsv(txt) : analyse(txt, unitEl.value); }
+          catch (e) { host.__dxfLast = { error: 'الملف تالف أو مش DXF سليم: ' + (e && e.message) }; }
+          if (hooks && hooks.rerender) hooks.rerender(); else draw();
+        }, 30);
       };
       fr.readAsText(f);
     }
