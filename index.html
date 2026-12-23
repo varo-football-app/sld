@@ -5,7 +5,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="build" content="12231329">
+<meta name="build" content="12231344">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b2c47">
 <meta name="description" content="أداة MEP: حساب الأحمال والكابلات والقواطع، رسم Single Line Diagram، ميكانيكا (تكييف/سباكة/حريق)، أنظمة ضعيفة، وحصر وكميات.">
@@ -2658,7 +2658,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
   root.SLD_DEMAND = { defaults: defaults, compute: compute, SYS: SYS, DF: DF, render: render };
 })(typeof window !== 'undefined' ? window : this);
 
-/* رسمة توزيع توضيحية: الأوض متقسّمة ومسمّاة + رموز الأنظمة موزّعة جواها */
+/* لوحة رسم احترافية: A3 بمقياس 1:100 — حوائط بسماكة، فتحات أبواب، مقاسات، ليجند، شمال، بلوك عنوان */
 (function (root) {
   var ACT = {
     office:   { ar: 'مكتب',        en: 'Office',     lux: 300, sMin: 4, sPer: 0.167, det: 60, cam: 0, dMin: 2, dPer: 0.100 },
@@ -2674,6 +2674,10 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
     other:    { ar: 'غير محدد',    en: 'Other',      lux: 300, sMin: 4, sPer: 0.125, det: 60, cam: 1, dMin: 2, dPer: 0.083 }
   };
   var KEYS = Object.keys(ACT);
+  var MM = 10;                 /* 1 متر = 10 مم على الورق عند 1:100 */
+  var SHEET = { w: 420, h: 297 };
+  var M = 10;                  /* هامش الورقة */
+  var WALL = 0.2;              /* سماكة الحيطة بالمتر */
 
   function guess(nm) {
     var n = (nm || '').toLowerCase();
@@ -2689,123 +2693,199 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
     if (/مكتب|office|إدار|admin/.test(n)) return 'office';
     return 'other';
   }
-
   function counts(room) {
     var a = ACT[room.act] || ACT.other;
     var A = Math.max(0.5, (room.L || 0) * (room.W || 0));
-    var lights = Math.max(1, Math.ceil(A * a.lux / (3200 * 0.6 * 0.8)));
-    var socks = Math.max(a.sMin, Math.ceil(A * a.sPer));
-    var det = Math.max(1, Math.ceil(A / a.det));
-    var data = Math.max(a.dMin, Math.ceil(A * a.dPer));
-    return { A: A, lights: lights, socks: socks, det: det, cam: a.cam, data: data, act: a };
+    return {
+      A: A, act: a,
+      lights: Math.max(1, Math.ceil(A * a.lux / (3200 * 0.6 * 0.8))),
+      socks: Math.max(a.sMin, Math.ceil(A * a.sPer)),
+      det: Math.max(1, Math.ceil(A / a.det)),
+      cam: a.cam,
+      data: Math.max(a.dMin, Math.ceil(A * a.dPer))
+    };
   }
-
   function roomsOf(state) {
     var r = (state.mech && state.mech.rooms) || [];
     return r.map(function (x) {
-      var L = parseFloat(x.L) || 0, W = parseFloat(x.W) || 0;
-      return { name: x.name || '', L: L, W: W, act: x.act || guess(x.name), ref: x };
+      return { name: x.name || '', L: parseFloat(x.L) || 0, W: parseFloat(x.W) || 0, act: x.act || guess(x.name), ref: x };
     }).filter(function (x) { return x.L > 0 && x.W > 0; });
   }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function n1(v) { return (Math.round(v * 10) / 10).toString(); }
 
-  /* رص الأوض: صفوف أفقية بمسافة متر بين الأوض */
-  function pack(rooms, maxW) {
-    var x = 0, y = 0, rowH = 0, out = [];
-    rooms.forEach(function (r) {
-      if (x > 0 && x + r.L > maxW) { x = 0; y += rowH + 2; rowH = 0; }
-      out.push({ r: r, x: x, y: y });
-      x += r.L + 2;
-      if (r.W > rowH) rowH = r.W;
+  /* ترتيب معماري: صفوف بعدد أعمدة مناسب، ومسافة ممر بين الصفوف */
+  function grid(rooms, areaW, areaH) {
+    var n = rooms.length, cols = Math.max(1, Math.min(n, Math.round(Math.sqrt(n * (areaW / Math.max(1, areaH)))) || 1));
+    if (cols < 1) cols = 1;
+    var rows = Math.ceil(n / cols), gapX = 1.0, gapY = 1.6;
+    var cellW = 0, cellH = 0;
+    rooms.forEach(function (r) { if (r.L > cellW) cellW = r.L; if (r.W > cellH) cellH = r.W; });
+    var totalW = cols * cellW + (cols - 1) * gapX;
+    var totalH = rows * cellH + (rows - 1) * gapY;
+    var out = [];
+    rooms.forEach(function (r, i) {
+      var cx = i % cols, cy = Math.floor(i / cols);
+      out.push({
+        r: r,
+        x: cx * (cellW + gapX) + (cellW - r.L) / 2,
+        y: (rows - 1 - cy) * (cellH + gapY) + (cellH - r.W) / 2
+      });
     });
-    return out;
+    return { placed: out, w: totalW, h: totalH, cols: cols, rows: rows };
   }
 
-  function sym(kind, x, y, s) {
-    var g = 'stroke="#0b2c47" stroke-width="' + (0.03 * s) + '" fill="none"';
-    if (kind === 'light') return '<g transform="translate(' + x + ',' + y + ')"><circle r="' + (0.32 * s) + '" ' + g + '/><path d="M' + (-0.226 * s) + ',' + (-0.226 * s) + ' L' + (0.226 * s) + ',' + (0.226 * s) + ' M' + (-0.226 * s) + ',' + (0.226 * s) + ' L' + (0.226 * s) + ',' + (-0.226 * s) + '" ' + g + '/></g>';
-    if (kind === 'socket') return '<g transform="translate(' + x + ',' + y + ')"><path d="M' + (-0.26 * s) + ',0 A' + (0.26 * s) + ',' + (0.26 * s) + ' 0 0 0 ' + (0.26 * s) + ',0" ' + g + '/><line x1="0" y1="0" x2="0" y2="' + (-0.3 * s) + '" ' + g + '/></g>';
-    if (kind === 'det') return '<g transform="translate(' + x + ',' + y + ')"><circle r="' + (0.3 * s) + '" ' + g + '/><text y="' + (0.11 * s) + '" text-anchor="middle" font-size="' + (0.34 * s) + '" fill="#0b2c47" stroke="none">S</text></g>';
-    if (kind === 'cam') return '<g transform="translate(' + x + ',' + y + ')"><circle r="' + (0.3 * s) + '" ' + g + '/><path d="M' + (-0.16 * s) + ',' + (0.1 * s) + ' L' + (0.16 * s) + ',' + (0.1 * s) + ' L0,' + (-0.14 * s) + ' Z" ' + g + '/></g>';
-    return '<g transform="translate(' + x + ',' + y + ')"><rect x="' + (-0.24 * s) + '" y="' + (-0.24 * s) + '" width="' + (0.48 * s) + '" height="' + (0.48 * s) + '" ' + g + '/><text y="' + (0.11 * s) + '" text-anchor="middle" font-size="' + (0.3 * s) + '" fill="#0b2c47" stroke="none">D</text></g>';
+  /* حيطة بسماكة + فتحة باب */
+  function wallRect(x1, y1, x2, y2, t) {
+    return '<rect x="' + (x1 * MM) + '" y="' + (y1 * MM) + '" width="' + ((x2 - x1) * MM) + '" height="' + ((y2 - y1) * MM) + '" fill="#1b2a3a" stroke="none"/>';
+  }
+  function roomWalls(x, y, L, W, doorSide) {
+    var t = WALL, g = [];
+    /* الفتحة 0.9 م على الحيطة السفلية */
+    var dx1 = x + L * 0.35, dx2 = dx1 + 0.9;
+    g.push(wallRect(x, y + W - t, x + L, y + W, t));                 /* علوي */
+    g.push(wallRect(x, y, x + t, y + W, t));                         /* شمال */
+    g.push(wallRect(x + L - t, y, x + L, y + W, t));                 /* يمين */
+    g.push(wallRect(x, y, dx1, y + t, t));                           /* سفلي يسار */
+    g.push(wallRect(dx2, y, x + L, y + t, t));                       /* سفلي يمين */
+    /* قوس الباب */
+    g.push('<path d="M' + (dx1 * MM) + ',' + (y * MM) + ' A' + (0.9 * MM) + ',' + (0.9 * MM) + ' 0 0 1 ' + (dx2 * MM) + ',' + (y * MM) + '" fill="none" stroke="#9bb0c4" stroke-width="0.2"/>');
+    return g.join('');
   }
 
-  function svgPlan(state, opt) {
+  function sym(kind, xmm, ymm) {
+    var s = '#0b2c47', w = ' stroke-width="0.22" fill="none" stroke="' + s + '"';
+    if (kind === 'light') return '<g transform="translate(' + xmm + ',' + ymm + ')"><circle r="3"' + w + '/><path d="M-2.1,-2.1 L2.1,2.1 M-2.1,2.1 L2.1,-2.1"' + w + '/></g>';
+    if (kind === 'socket') return '<g transform="translate(' + xmm + ',' + ymm + ')"><path d="M-2.4,0 A2.4,2.4 0 0 0 2.4,0"' + w + '/><line x1="0" y1="0" x2="0" y2="-2.8"' + w + '/></g>';
+    if (kind === 'det') return '<g transform="translate(' + xmm + ',' + ymm + ')"><circle r="2.6"' + w + '/><text y="1.2" text-anchor="middle" font-size="3.2" fill="' + s + '" stroke="none">S</text></g>';
+    if (kind === 'cam') return '<g transform="translate(' + xmm + ',' + ymm + ')"><circle r="2.6"' + w + '/><path d="M-1.5,0.9 L1.5,0.9 L0,-1.4 Z"' + w + '/></g>';
+    return '<g transform="translate(' + xmm + ',' + ymm + ')"><rect x="-2.2" y="-2.2" width="4.4" height="4.4"' + w + '/><text y="1.1" text-anchor="middle" font-size="3" fill="' + s + '" stroke="none">D</text></g>';
+  }
+
+  function dimH(x1, x2, ymm, label) {
+    var a = '<line x1="' + x1 + '" y1="' + ymm + '" x2="' + x2 + '" y2="' + ymm + '" stroke="#5b6b7a" stroke-width="0.13"/>';
+    a += '<line x1="' + x1 + '" y1="' + (ymm - 1.2) + '" x2="' + x1 + '" y2="' + (ymm + 1.2) + '" stroke="#5b6b7a" stroke-width="0.13"/>';
+    a += '<line x1="' + x2 + '" y1="' + (ymm - 1.2) + '" x2="' + x2 + '" y2="' + (ymm + 1.2) + '" stroke="#5b6b7a" stroke-width="0.13"/>';
+    a += '<text x="' + ((x1 + x2) / 2) + '" y="' + (ymm - 1.4) + '" text-anchor="middle" font-size="2.4" fill="#33475b">' + esc(label) + '</text>';
+    return a;
+  }
+  function dimV(y1, y2, xmm, label) {
+    var a = '<line x1="' + xmm + '" y1="' + y1 + '" x2="' + xmm + '" y2="' + y2 + '" stroke="#5b6b7a" stroke-width="0.13"/>';
+    a += '<line x1="' + (xmm - 1.2) + '" y1="' + y1 + '" x2="' + (xmm + 1.2) + '" y2="' + y1 + '" stroke="#5b6b7a" stroke-width="0.13"/>';
+    a += '<line x1="' + (xmm - 1.2) + '" y1="' + y2 + '" x2="' + (xmm + 1.2) + '" y2="' + y2 + '" stroke="#5b6b7a" stroke-width="0.13"/>';
+    a += '<text x="' + (xmm - 1.6) + '" y="' + ((y1 + y2) / 2) + '" text-anchor="middle" font-size="2.4" fill="#33475b" transform="rotate(-90 ' + (xmm - 1.6) + ' ' + ((y1 + y2) / 2) + ')">' + esc(label) + '</text>';
+    return a;
+  }
+
+  function sheet(state, opt) {
     var rooms = roomsOf(state);
     if (!rooms.length) return { svg: '', rooms: 0, totals: null };
-    var packed = pack(rooms, 60);
-    var maxX = 0, maxY = 0;
-    packed.forEach(function (p) {
-      if (p.x + p.r.L > maxX) maxX = p.x + p.r.L;
-      if (p.y + p.r.W > maxY) maxY = p.y + p.r.W;
-    });
-    var W = 1100, pad = 26, tbH = 96;
-    var scale = Math.min((W - pad * 2) / Math.max(1, maxX), 26);
-    var Hh = maxY * scale + pad * 2 + tbH;
-    var s = scale;
-    var parts = [];
+    var planW = 300, planH = 190;                       /* مساحة الرسم على الورقة (مم) */
+    var g = grid(rooms, planW / MM, planH / MM);
+    var sc = Math.min((planW - 20) / (g.w * MM), (planH - 20) / (g.h * MM), 1);
+    var ox = M + 20, oy = M + 26;   /* أعلى-يسار منطقة الرسم */
+    var P = [];
     var totals = { lights: 0, socks: 0, det: 0, cam: 0, data: 0, A: 0 };
-    packed.forEach(function (p) {
-      var r = p.r, c = counts(r);
+
+    /* إطار الورقة */
+    P.push('<rect x="' + M + '" y="' + M + '" width="' + (SHEET.w - 2 * M) + '" height="' + (SHEET.h - 2 * M) + '" fill="#fff" stroke="#0b2c47" stroke-width="0.7"/>');
+    P.push('<rect x="' + (M + 4) + '" y="' + (M + 4) + '" width="' + (SHEET.w - 2 * M - 8) + '" height="' + (SHEET.h - 2 * M - 8) + '" fill="none" stroke="#0b2c47" stroke-width="0.25"/>');
+
+    P.push('<g transform="translate(' + ox + ',' + oy + ') scale(' + sc + ')">');
+    g.placed.forEach(function (p) {
+      var r = p.r, c = counts(r), X = p.x * MM, Y = p.y * MM, RW = r.L * MM, RH = r.W * MM;
       totals.lights += c.lights; totals.socks += c.socks; totals.det += c.det;
       totals.cam += c.cam; totals.data += c.data; totals.A += c.A;
-      var X = pad + p.x * s, Y = pad + p.y * s, RW = r.L * s, RH = r.W * s;
-      parts.push('<rect x="' + X + '" y="' + Y + '" width="' + RW + '" height="' + RH + '" fill="#f4f8fb" stroke="#0b2c47" stroke-width="1.6"/>');
-      var fs = Math.max(8, Math.min(13, RW / 9));
-      var txr = X + RW - 5;
-      parts.push('<text x="' + txr + '" y="' + (Y + fs + 3) + '" text-anchor="start" font-size="' + fs + '" fill="#0b2c47" font-weight="600" direction="rtl">' + esc(r.name || '—') + '</text>');
-      if (RW > 90) parts.push('<text x="' + txr + '" y="' + (Y + fs * 2 + 6) + '" text-anchor="start" font-size="' + Math.max(7, fs - 2) + '" fill="#5b6b7a" direction="rtl">' + (c.act.ar) + ' · ' + c.A.toFixed(1) + ' م²</text>');
-      // إنارة: شبكة
+      /* أرضية الغرفة */
+      P.push('<rect x="' + X + '" y="' + Y + '" width="' + RW + '" height="' + RH + '" fill="#f7fafc" stroke="none"/>');
+      /* الحوائط + الباب */
+      P.push(roomWalls(p.x, p.y, r.L, r.W));
+      /* اسم الغرفة + المساحة */
+      P.push('<text x="' + (X + RW / 2) + '" y="' + (Y - 2.2) + '" text-anchor="middle" font-size="2.5" font-weight="700" fill="#0b2c47">' + esc(r.name || '—') + '</text>');
+      P.push('<text x="' + (X + RW / 2) + '" y="' + (Y - 0.2) + '" text-anchor="middle" font-size="2" fill="#5b6b7a">' + c.act.ar + ' · ' + c.A.toFixed(1) + ' م²</text>');
+      /* الرموز */
       if (opt.light && c.lights) {
-        var nx = Math.max(1, Math.round(Math.sqrt(c.lights * r.L / r.W)));
-        var ny = Math.max(1, Math.ceil(c.lights / nx)), n = 0;
-        for (var i = 0; i < nx && n < c.lights; i++) {
-          for (var j = 0; j < ny && n < c.lights; j++) {
-            parts.push(sym('light', X + RW * (i + 0.5) / nx, Y + RH * (j + 0.5) / ny, s * 0.55));
-            n++;
+        var nx = Math.max(1, Math.round(Math.sqrt(c.lights * r.L / r.W))), ny = Math.max(1, Math.ceil(c.lights / nx)), k = 0;
+        for (var i = 0; i < nx && k < c.lights; i++) {
+          for (var j = 0; j < ny && k < c.lights; j++) {
+            P.push(sym('light', X + RW * (i + 0.5) / nx, Y + 6 + (RH - 10) * (j + 0.5) / ny));
+            k++;
           }
         }
       }
-      // برايز على الحيطة السفلية
       if (opt.socket && c.socks) {
-        for (var k = 0; k < c.socks; k++) {
-          parts.push(sym('socket', X + RW * (k + 0.5) / c.socks, Y + RH - 10, s * 0.5));
+        for (var s1 = 0; s1 < c.socks; s1++) {
+          P.push(sym('socket', X + RW * (s1 + 0.5) / c.socks, Y + RH - WALL * MM - 1.6));
         }
       }
-      // كواشف
       if (opt.fire && c.det) {
-        var dn = c.det, dcols = Math.max(1, Math.round(Math.sqrt(dn * r.L / r.W))), d = 0;
-        var drows = Math.max(1, Math.ceil(dn / dcols));
-        for (var a = 0; a < dcols && d < dn; a++) {
-          for (var b = 0; b < drows && d < dn; b++) {
-            parts.push(sym('det', X + RW * (a + 0.5) / dcols, Y + RH * (b + 0.5) / drows, s * 0.5));
+        var dn = c.det, dc = Math.max(1, Math.round(Math.sqrt(dn * r.L / r.W))), dr = Math.max(1, Math.ceil(dn / dc)), d = 0;
+        for (var a1 = 0; a1 < dc && d < dn; a1++) {
+          for (var b1 = 0; b1 < dr && d < dn; b1++) {
+            P.push(sym('det', X + RW * (a1 + 0.5) / dc, Y + 6 + (RH - 10) * (b1 + 0.5) / dr));
             d++;
           }
         }
       }
-      // كاميرا في الركن
-      if (opt.cctv && c.cam) parts.push(sym('cam', X + RW - 14, Y + 16, s * 0.5));
-      // داتا على الحيطة العلوية
+      if (opt.cctv && c.cam) P.push(sym('cam', X + RW - 6, Y + 8));
       if (opt.data && c.data) {
-        for (var m = 0; m < c.data; m++) parts.push(sym('data', X + RW * (m + 0.5) / c.data, Y + 12, s * 0.42));
+        for (var m1 = 0; m1 < c.data; m1++) P.push(sym('data', X + RW * (m1 + 0.5) / c.data, Y + WALL * MM + 4));
       }
+      /* مقاسات الأوضة */
+      P.push(dimH(X, X + RW, Y + RH + 6, n1(r.L) + ' م'));
+      P.push(dimV(Y, Y + RH, X - 6, n1(r.W) + ' م'));
     });
-    // بلوك عنوان
-    var ty = pad + maxY * s + 16;
-    parts.push('<rect x="' + pad + '" y="' + ty + '" width="' + (W - pad * 2) + '" height="' + (tbH - 24) + '" fill="none" stroke="#0b2c47" stroke-width="1.2"/>');
-    var proj = (state.project && state.project.name) || 'مشروع';
-    var tx = W / 2;
-    parts.push('<text x="' + tx + '" y="' + (ty + 26) + '" text-anchor="middle" direction="rtl" font-size="15" font-weight="700" fill="#0b2c47">' + esc(proj) + ' — رسمة توزيع توضيحية</text>');
-    parts.push('<text x="' + tx + '" y="' + (ty + 46) + '" text-anchor="middle" direction="rtl" font-size="11" fill="#5b6b7a">' + totals.A.toFixed(1) + ' م² · ' + rooms.length + ' غرفة · مقياس تقريبي · توضيحية مش تنفيذية</text>');
-    parts.push('<text x="' + tx + '" y="' + (ty + 64) + '" text-anchor="end" direction="rtl" font-size="11" fill="#5b6b7a">إنارة ' + totals.lights + ' · برايز ' + totals.socks + ' · كواشف ' + totals.det + ' · كاميرات ' + totals.cam + ' · داتا ' + totals.data + '</text>');
-    var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + W + '" height="' + Hh + '" viewBox="0 0 ' + W + ' ' + Hh + '"><rect width="100%" height="100%" fill="#fff"/>' + parts.join('') + '</svg>';
-    return { svg: svg, rooms: rooms.length, totals: totals, w: W, h: Hh };
-  }
+    P.push('</g>');
 
-  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+    /* الأبعاد الإجمالية */
+    var totWmm = g.w * MM * sc, totHmm = g.h * MM * sc;
+    P.push(dimH(ox, ox + totWmm, oy - 8, n1(g.w) + ' م'));
+    P.push(dimV(oy, oy + totHmm, ox - 12, n1(g.h) + ' م'));
+
+    /* ليجند */
+    var lx = 314, ly = M + 12;
+    P.push('<rect x="' + lx + '" y="' + ly + '" width="88" height="66" fill="#fff" stroke="#0b2c47" stroke-width="0.35"/>');
+    P.push('<text x="' + (lx + 50) + '" y="' + (ly + 6.5) + '" text-anchor="middle" font-size="3.2" font-weight="700" fill="#0b2c47">ليجند الرموز</text>');
+    var items = [['light', 'وحدة إنارة'], ['socket', 'بريزة'], ['det', 'كاشف دخان/حرارة'], ['cam', 'كاميرا'], ['data', 'نقطة داتا']];
+    items.forEach(function (it, i) {
+      var yy = ly + 17 + i * 9.2;
+      P.push('<g transform="translate(' + (lx + 14) + ',' + yy + ') scale(1.1)">' + sym(it[0], 0, 0) + '</g>');
+      P.push('<text x="' + (lx + 52) + '" y="' + (yy + 1.6) + '" text-anchor="middle" font-size="2.6" fill="#33475b">' + it[1] + '</text>');
+    });
+    P.push('<text x="' + (lx + 50) + '" y="' + (ly + 62) + '" text-anchor="middle" font-size="2.2" fill="#5b6b7a">مقياس الرسم 1:100 · A3</text>');
+
+    /* سهم الشمال */
+    var nx0 = lx + 43, ny0 = ly + 82;
+    P.push('<g><circle cx="' + nx0 + '" cy="' + ny0 + '" r="9" fill="none" stroke="#0b2c47" stroke-width="0.3"/>' +
+      '<path d="M' + nx0 + ',' + (ny0 - 7) + ' L' + (nx0 + 4) + ',' + (ny0 + 6) + ' L' + nx0 + ',' + (ny0 + 2) + ' L' + (nx0 - 4) + ',' + (ny0 + 6) + ' Z" fill="#0b2c47"/>' +
+      '<text x="' + nx0 + '" y="' + (ny0 - 11) + '" text-anchor="middle" font-size="2.8" font-weight="700" fill="#0b2c47">N</text></g>');
+
+    /* بلوك العنوان */
+    var tbW = 180, tbH = 34, tbx = SHEET.w - M - 4 - tbW, tby = SHEET.h - M - 4 - tbH;
+    P.push('<rect x="' + tbx + '" y="' + tby + '" width="' + tbW + '" height="' + tbH + '" fill="#fff" stroke="#0b2c47" stroke-width="0.5"/>');
+    P.push('<line x1="' + tbx + '" y1="' + (tby + 16) + '" x2="' + (tbx + tbW) + '" y2="' + (tby + 16) + '" stroke="#0b2c47" stroke-width="0.25"/>');
+    P.push('<line x1="' + tbx + '" y1="' + (tby + 25) + '" x2="' + (tbx + tbW) + '" y2="' + (tby + 25) + '" stroke="#0b2c47" stroke-width="0.25"/>');
+    P.push('<line x1="' + (tbx + 70) + '" y1="' + (tby + 25) + '" x2="' + (tbx + 70) + '" y2="' + (tby + tbH) + '" stroke="#0b2c47" stroke-width="0.25"/>');
+    P.push('<line x1="' + (tbx + 125) + '" y1="' + (tby + 25) + '" x2="' + (tbx + 125) + '" y2="' + (tby + tbH) + '" stroke="#0b2c47" stroke-width="0.25"/>');
+    var proj = (state.project && state.project.name) || 'مشروع بدون اسم';
+    var today = new Date().toISOString().slice(0, 10);
+    P.push('<text x="' + (tbx + tbW - 4) + '" y="' + (tby + 7) + '" text-anchor="end" font-size="3.2" font-weight="700" fill="#0b2c47">' + esc(proj) + '</text>');
+    P.push('<text x="' + (tbx + tbW - 4) + '" y="' + (tby + 13) + '" text-anchor="end" font-size="2.4" fill="#5b6b7a">رسمة توزيع الأنظمة الكهربية — توضيحية</text>');
+    P.push('<text x="' + (tbx + tbW - 4) + '" y="' + (tby + 22) + '" text-anchor="end" font-size="2.4" fill="#33475b">المقياس 1:100 · A3 · ' + today + '</text>');
+    P.push('<text x="' + (tbx + 66) + '" y="' + (tby + 31) + '" text-anchor="start" font-size="2.4" fill="#33475b">لوحة E-01</text>');
+    P.push('<text x="' + (tbx + 121) + '" y="' + (tby + 31) + '" text-anchor="start" font-size="2.4" fill="#33475b">رسم: Instinct</text>');
+    P.push('<text x="' + (tbx + tbW - 4) + '" y="' + (tby + 31) + '" text-anchor="end" font-size="2.4" fill="#33475b">' + totals.A.toFixed(1) + ' م² · ' + rooms.length + ' أوضة</text>');
+
+    /* شريط إجماليات تحت الرسم */
+    P.push('<text x="' + (M + 14) + '" y="' + (SHEET.h - M - 6) + '" text-anchor="start" font-size="2.6" fill="#33475b">إنارة ' + totals.lights + ' · برايز ' + totals.socks + ' · كواشف ' + totals.det + ' · كاميرات ' + totals.cam + ' · داتا ' + totals.data + '</text>');
+
+    var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="420mm" height="297mm" viewBox="0 0 420 297"><rect width="420" height="297" fill="#fff"/>' + P.join('') + '</svg>';
+    return { svg: svg, rooms: rooms.length, totals: totals };
+  }
 
   function render(host, state, lang, H) {
     if (!host) return;
-    var tt = H.tt, save = H.save, rerender = H.rerender;
+    var save = H.save, rerender = H.rerender;
     state.mech = state.mech || {}; state.mech.rooms = state.mech.rooms || [];
     var rooms = state.mech.rooms;
     if (!state.layout) state.layout = { light: true, socket: true, fire: true, cctv: true, data: true };
@@ -2827,33 +2907,31 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
       '<div class="card"><div class="card-head"><h2>الأوض — الإدخال أوضة أوضة</h2><div class="spacer"></div>' +
       '<button class="btn solid" id="ly-add" type="button">+ أضف أوضة</button></div>' +
       '<div class="card-body"><div class="tablewrap"><table class="res"><thead><tr><th>اسم الأوضة</th><th>النشاط</th><th>الطول م</th><th>العرض م</th><th>المساحة م²</th><th></th></tr></thead><tbody id="ly-rows">' +
-      (rows || '<tr><td colspan="6" class="sub">مفيش أوض لسه — اضغط «أضف أوضة» أو استورد DXF/CSV من تبويب «مشروع».</td></tr>') +
-      '</tbody></table></div>' +
-      '<p class="sub">الحساب والكميات بتتجمع من الأوض دي. أي تعديل هنا بيتحدّث في الإنارة والبرايز والحريق والكاميرات والداتا والكميات.</p></div></div>' +
-      '<div class="card"><div class="card-head"><h2>رسمة توزيع توضيحية</h2><div class="spacer"></div>' +
-      '<button class="btn" id="ly-png" type="button">PNG</button> <button class="btn" id="ly-pdf" type="button">PDF</button> <button class="btn" id="ly-svg" type="button">SVG</button></div>' +
+      (rows || '<tr><td colspan="6" class="sub">مفيش أوض — اضغط «أضف أوضة» أو استورد DXF/CSV من تبويب «مشروع».</td></tr>') +
+      '</tbody></table></div><p class="sub">الحساب والكميات بتتجمع من الأوض دي، واللوحة بتترسم على طول.</p></div></div>' +
+      '<div class="card"><div class="card-head"><h2>لوحة الرسم — A3 · 1:100</h2><div class="spacer"></div>' +
+      '<button class="btn" id="ly-png" type="button">PNG</button> <button class="btn" id="ly-pdf" type="button">PDF (A3)</button> <button class="btn" id="ly-svg" type="button">SVG</button></div>' +
       '<div class="card-body"><div class="qgrid" style="margin-bottom:8px">' +
       ['light', 'socket', 'fire', 'cctv', 'data'].map(function (k) {
         var lbl = { light: 'إنارة', socket: 'برايز', fire: 'كواشف', cctv: 'كاميرات', data: 'داتا' }[k];
         return '<label class="chk2"><input type="checkbox" data-sys="' + k + '"' + (state.layout[k] ? ' checked' : '') + '><span>' + lbl + '</span></label>';
       }).join('') + '</div>' +
-      '<div id="ly-canvas" style="overflow:auto;border:1px solid #dbe6ef;border-radius:10px;background:#fff"></div></div></div>';
+      '<div id="ly-canvas" style="overflow:auto;border:1px solid #dbe6ef;border-radius:10px;background:#eef3f7"></div></div></div>';
 
-    var plan = svgPlan(state, state.layout);
+    var plan = sheet(state, state.layout);
     var cv = document.getElementById('ly-canvas');
-    if (cv) cv.innerHTML = plan.svg || '<p class="sub" style="padding:12px">ضيف أوضة واحدة على الأقل (طول وعرض) عشان تظهر الرسمة.</p>';
+    if (cv) {
+      cv.innerHTML = plan.svg ? plan.svg : '<p class="sub" style="padding:12px">ضيف أوضة واحدة على الأقل (طول وعرض) عشان تظهر اللوحة.</p>';
+      var sv = cv.querySelector('svg');
+      if (sv) { sv.style.width = '100%'; sv.style.height = 'auto'; sv.style.display = 'block'; }
+    }
 
-    var addBtn = document.getElementById('ly-add');
-    if (addBtn) addBtn.addEventListener('click', function () {
+    document.getElementById('ly-add').addEventListener('click', function () {
       rooms.push({ name: 'أوضة ' + (rooms.length + 1), act: 'office', L: 4, W: 3.5, H: 2.8 });
       save(); rerender();
     });
-
     host.querySelectorAll('[data-del]').forEach(function (b) {
-      b.addEventListener('click', function () {
-        var i = parseInt(b.getAttribute('data-del'), 10);
-        rooms.splice(i, 1); save(); rerender();
-      });
+      b.addEventListener('click', function () { rooms.splice(parseInt(b.getAttribute('data-del'), 10), 1); save(); rerender(); });
     });
     host.querySelectorAll('#ly-rows input, #ly-rows select').forEach(function (el) {
       el.addEventListener('change', function () {
@@ -2866,44 +2944,35 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
       });
     });
     host.querySelectorAll('[data-sys]').forEach(function (el) {
-      el.addEventListener('change', function () {
-        state.layout[el.getAttribute('data-sys')] = el.checked; save(); rerender();
-      });
+      el.addEventListener('change', function () { state.layout[el.getAttribute('data-sys')] = el.checked; save(); rerender(); });
     });
 
-    function dl(name, blob) {
-      var a = document.createElement('a');
-      a.href = URL.createObjectURL(blob); a.download = name; a.click();
-    }
-    var bSvg = document.getElementById('ly-svg');
-    if (bSvg) bSvg.addEventListener('click', function () {
-      if (!plan.svg) return; dl('layout.svg', new Blob([plan.svg], { type: 'image/svg+xml' }));
+    function dl(name, blob) { var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); }
+    document.getElementById('ly-svg').addEventListener('click', function () {
+      if (plan.svg) dl('layout-A3.svg', new Blob([plan.svg], { type: 'image/svg+xml' }));
     });
-    var bPng = document.getElementById('ly-png');
-    if (bPng) bPng.addEventListener('click', function () {
+    document.getElementById('ly-png').addEventListener('click', function () {
       if (!plan.svg) return;
       var img = new Image();
-      var svg64 = 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(plan.svg)));
       img.onload = function () {
-        var c = document.createElement('canvas'); c.width = plan.w * 2; c.height = plan.h * 2;
+        var c = document.createElement('canvas'); c.width = 2480; c.height = 1754;   /* 150 dpi على A3 */
         var ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
         ctx.drawImage(img, 0, 0, c.width, c.height);
-        c.toBlob(function (b) { dl('layout.png', b); });
+        c.toBlob(function (b) { dl('layout-A3.png', b); });
       };
-      img.src = svg64;
+      img.src = 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(plan.svg)));
     });
-    var bPdf = document.getElementById('ly-pdf');
-    if (bPdf) bPdf.addEventListener('click', function () {
+    document.getElementById('ly-pdf').addEventListener('click', function () {
       if (!plan.svg) return;
       var w = window.open('', '_blank');
       if (!w) return;
-      w.document.write('<html dir="rtl"><head><title>رسمة توزيع</title><style>@page{size:A3 landscape;margin:8mm}body{margin:0}svg{width:100%;height:auto}</style></head><body>' + plan.svg + '</body></html>');
+      w.document.write('<html dir="rtl"><head><title>لوحة E-01</title><style>@page{size:A3 landscape;margin:0}html,body{margin:0;padding:0}svg{width:420mm;height:297mm;display:block}</style></head><body>' + plan.svg + '</body></html>');
       w.document.close();
-      setTimeout(function () { w.focus(); w.print(); }, 400);
+      setTimeout(function () { w.focus(); w.print(); }, 500);
     });
   }
 
-  root.SLD_LAYOUT = { render: render, counts: counts, guess: guess, ACT: ACT };
+  root.SLD_LAYOUT = { render: render, counts: counts, guess: guess, ACT: ACT, sheet: sheet };
 })(typeof window !== 'undefined' ? window : this);
 
 /* BOQ حيّ: كل بند بيترصد من مصدره (الغرف/الأحمال/الكابلات/الدكت/الأجهزة) وبيتحدث لوحده مع أي تغيير */
