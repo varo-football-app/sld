@@ -5,7 +5,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="build" content="12231114">
+<meta name="build" content="12231116">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b2c47">
 <meta name="description" content="أداة MEP: حساب الأحمال والكابلات والقواطع، رسم Single Line Diagram، ميكانيكا (تكييف/سباكة/حريق)، أنظمة ضعيفة، وحصر وكميات.">
@@ -3596,6 +3596,26 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
   }
   function saveCat(list) { try { localStorage.setItem('sldFixtureCat', JSON.stringify(list)); } catch (e) {} }
 
+
+  /* غرف المشروع (من الاستيراد أو الإدخال اليدوي) — مصدر واحد لكل الأنظمة */
+  function projRooms() {
+    try {
+      var st = JSON.parse(localStorage.getItem('sld-state-v1') || '{}');
+      var rooms = (st.mech && st.mech.rooms) || [];
+      return rooms.map(function (r, i) {
+        return { name: r.name || ('غرفة ' + (i + 1)), L: num(r.L, 0), W: num(r.W, 0), area: num(r.area, num(r.L, 0) * num(r.W, 0)) };
+      });
+    } catch (e) { return []; }
+  }
+  function roomActs() {
+    try { return JSON.parse(localStorage.getItem('sldRoomAct') || '{}'); } catch (e) { return {}; }
+  }
+  function setRoomAct(i, v) {
+    var a = roomActs(); a[i] = v;
+    try { localStorage.setItem('sldRoomAct', JSON.stringify(a)); } catch (e) {}
+  }
+  function actKeyList() { return Object.keys((root.SLD_DESIGN || {}).ACT || {}); }
+
   function lighting(host) {
     var fixtures = cat();
     var acts = LUX.map(function (a) { return '<option value="' + a[0] + '">' + esc(a[1]) + ' — ' + a[2] + ' lux</option>'; }).join('');
@@ -3609,7 +3629,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
       '<label class="pf"><span>lux (تعديل يدوي — اختياري)</span><input id="ltLux" type="number" value="500" min="10" step="10"></label>' +
       '<label class="pf"><span>UF (معامل استخدام)</span><input id="ltUf" type="number" value="0.6" min="0.2" max="1" step="0.05"></label>' +
       '<label class="pf"><span>MF (معامل صيانة)</span><input id="ltMf" type="number" value="0.8" min="0.4" max="1" step="0.05"></label>' +
-      '</div><div id="ltOut"></div>' +
+      '</div>' + roomsLightTable(fixtures) + '<div id="ltOut"></div>' +
       '<details class="howto" style="margin-top:10px"><summary>الكتالوج — إضافة/تعديل وحدة</summary>' +
       '<div class="pform" style="margin-top:6px">' +
       '<label class="pf"><span>اسم الوحدة</span><input id="cfName" value=""></label>' +
@@ -3693,6 +3713,54 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
   }
 
   /* ---------- برايز ---------- */
+
+  function roomsLightTable(fixtures) {
+    var rooms = projRooms();
+    if (!rooms.length) return '';
+    var acts = roomActs();
+    var fx = fixtures[0] || { lm: 3000, w: 30 };
+    var body = rooms.map(function (r, i) {
+      var key = acts[i] || 'office';
+      var a = act(key);
+      var E = num(a.lux, 300);
+      var n = Math.max(1, Math.ceil(r.area * E / (num(fx.lm, 3000) * 0.6 * 0.8)));
+      return '<tr><td>' + esc(r.name) + '</td><td class="num"><span class="ltr">' + r1(r.area) + '</span></td>' +
+        '<td><select class="lt-ract" data-i="' + i + '">' + actOpts(key) + '</select></td>' +
+        '<td class="num"><span class="ltr">' + E + '</span></td>' +
+        '<td class="num"><span class="ltr">' + n + '</span></td>' +
+        '<td class="num"><span class="ltr">' + r1(n * num(fx.w, 30) / 1000) + ' kW</span></td></tr>';
+    }).join('');
+    var totN = 0, totW = 0;
+    rooms.forEach(function (r, i) {
+      var a = act(acts[i] || 'office'); var E = num(a.lux, 300);
+      var n = Math.max(1, Math.ceil(r.area * E / (num(fx.lm, 3000) * 0.6 * 0.8)));
+      totN += n; totW += n * num(fx.w, 30);
+    });
+    return '<h3 style="margin:10px 0 6px;font-size:13px">الغرف المستوردة — وحدات الإنارة لكل غرفة</h3>' +
+      '<div class="tablewrap"><table class="res"><thead><tr><th>الغرفة</th><th>م²</th><th>النشاط</th><th>lux</th><th>عدد الوحدات</th><th>حمل الإنارة</th></tr></thead><tbody>' + body +
+      '<tr><td><b>الإجمالي</b></td><td class="num"><span class="ltr">' + r1(rooms.reduce(function (s, r) { return s + r.area; }, 0)) + '</span></td><td>—</td><td>—</td>' +
+      '<td class="num"><span class="ltr">' + totN + '</span></td><td class="num"><span class="ltr">' + r1(totW / 1000) + ' kW</span></td></tr>' +
+      '</tbody></table></div>' +
+      '<p class="sub">الوحدات = مساحة الغرفة × lux النشاط ÷ (لومن الوحدة × UF 0.6 × MF 0.8). المساحة والنشاط من جدول الغرف المستورد من الأوتوكاد.</p>';
+  }
+
+  function roomsSocketTable() {
+    var rooms = projRooms();
+    if (!rooms.length) return '';
+    var acts = roomActs();
+    var rows = rooms.map(function (r, i) {
+      var a = act(acts[i] || 'office');
+      var base = Math.max(a.socketMin || 4, Math.round(r.area / (a.socketPerM2 || 12)));
+      var circuits = Math.max(1, Math.ceil(base / 8));
+      return '<tr><td>' + esc(r.name) + '</td><td class="num"><span class="ltr">' + r1(r.area) + '</span></td>' +
+        '<td><select class="sk-ract" data-i="' + i + '">' + actOpts(acts[i] || 'office') + '</select></td>' +
+        '<td class="num"><span class="ltr">' + base + '</span></td><td class="num"><span class="ltr">' + circuits + '</span></td></tr>';
+    }).join('');
+    return '<h3 style="margin:10px 0 6px;font-size:13px">الغرف المستوردة — البرايز لكل غرفة</h3>' +
+      '<div class="tablewrap"><table class="res"><thead><tr><th>الغرفة</th><th>م²</th><th>النشاط</th><th>برايز</th><th>دوائر</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+      '<p class="sub">البرايز = مساحة الغرفة ÷ كثافة النشاط (بحد أدنى لكل نشاط)، والدوائر = برايز ÷ 8.</p>';
+  }
+
   function sockets(host) {
     host.innerHTML =
       '<div class="card"><div class="card-head"><h2>البرايز — العدد والدوائر</h2></div><div class="card-body">' +
@@ -3701,7 +3769,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
       '<label class="pf"><span>نشاط المكان</span><select id="skAct">' + actOpts('office') + '</select></label>' +
       '<label class="pf"><span>برايز إضافية (مكاتب/أجهزة)</span><input id="skExtra" type="number" value="4" min="0"></label>' +
       '<label class="pf"><span>أقصى بريزة على دائرة</span><input id="skPer" type="number" value="8" min="1"></label>' +
-      '</div><div id="skOut"></div></div></div>' +
+      '</div>' + roomsSocketTable() + '<div id="skOut"></div></div></div>' +
       '<p class="disclaimer">معدلات التوزيع ممارسة تصميم (لكل نشاط)؛ الحد النهائي بعدد البرايز على الدائرة من كود البلد ومواصفة المشروع.</p>';
     function calc() {
       var A = num(document.getElementById('skA').value, 120);
@@ -8349,6 +8417,23 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
     catch (e) { h.innerHTML = '<pre>ERR ' + (e && e.message) + '</pre>'; }
   }
 
+  function bindRoomActs() {
+    function bind(sel, key) {
+      Array.prototype.forEach.call(document.querySelectorAll(sel), function (el) {
+        el.addEventListener('change', function () {
+          var i = this.getAttribute('data-i');
+          var map = {};
+          try { map = JSON.parse(localStorage.getItem('sldRoomAct') || '{}'); } catch (e) { map = {}; }
+          map[i] = this.value;
+          try { localStorage.setItem('sldRoomAct', JSON.stringify(map)); } catch (e) {}
+          renderSystems();
+        });
+      });
+    }
+    bind('.lt-ract');
+    bind('.sk-ract');
+  }
+
   function renderSystems() {
     if (!window.SLD_SYS) return;
     var l = document.getElementById('lightHost');
@@ -8387,6 +8472,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
     renderProjImport();
     renderDocs();
     renderSystems();
+    bindRoomActs();
     renderUpload();
     renderLowc();
     renderLcSys();
