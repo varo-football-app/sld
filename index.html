@@ -5,7 +5,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="build" content="12231014">
+<meta name="build" content="12231018">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b2c47">
 <meta name="description" content="أداة MEP: حساب الأحمال والكابلات والقواطع، رسم Single Line Diagram، ميكانيكا (تكييف/سباكة/حريق)، أنظمة ضعيفة، وحصر وكميات.">
@@ -543,6 +543,11 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
 .lr-table, .si-table { min-width: 560px; }
 .lr-table td:first-child, .si-table td:nth-child(2) { min-width: 130px; }
 .lr-table input, .lr-table select, .si-table input, .si-table select { width: 100%; min-width: 54px; }
+
+/* riser diagram (low current) */
+.svgwrap{overflow:auto;border:1px solid var(--line,#e3e7ee);border-radius:8px;background:#fff;margin:8px 0 12px}
+.svgwrap svg{display:block;max-width:none}
+td.note{font-size:11px;color:#5b6675;line-height:1.5}
 </style>
 </head>
 <body>
@@ -642,7 +647,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
         <div class="hint" id="sldHint"></div>
       </div>
     </section>
-    <section id="view-lowc" hidden><div id="lcRoomsHost"></div><div id="lowcHost"></div></section>
+    <section id="view-lowc" hidden><div id="lcRoomsHost"></div><div id="lcRiserHost"></div><div id="lowcHost"></div></section>
   </section>
 
   <section id="view-light" hidden><div id="lightHost"></div></section>
@@ -4049,6 +4054,178 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
   root.SLD_LCROOM = { render: render, calcRoom: calcRoom, totals: totals, ACT: ACT };
 })(typeof globalThis !== 'undefined' ? globalThis : this);
 
+/* التيار الخفيف: مخطط Riser/Loops + جدول كميات، مبني على غرف lcrooms.js */
+(function (root) {
+  function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function n(v, d) { var x = parseFloat(v); return isFinite(x) ? x : d; }
+  function r1(v) { return Math.round(v * 10) / 10; }
+
+  var DEV_PER_LOOP = 126;
+  var CAM_POE_W = 8;
+  var PORTS = 24;
+  var NVR_CH = 16;
+  var FIRE_CABLE_PER_DEV = 15;   /* م متوسط لكل جهاز على اللوب */
+  var CAM_CABLE = 30;            /* م Cat6 لكل كاميرا */
+  var DATA_CABLE = 30;           /* م Cat6 لكل نقطة داتا */
+
+  function build(state) {
+    var LC = root.SLD_LCROOM;
+    if (!LC) return null;
+    var list = (function () {
+      try {
+        var raw = localStorage.getItem('sldLcRooms');
+        if (raw) { var a = JSON.parse(raw); if (a && a.length) return a; }
+      } catch (e) {}
+      return null;
+    })();
+    if (!list) {
+      /* نفس منطق lcrooms: من غرف الميكانيكا أو غرف افتراضية */
+      var src = (state.mech && state.mech.rooms) || [];
+      list = src.length ? src.map(function (x, i) {
+        return { name: x.name || ('غرفة ' + (i + 1)), area: n(x.area, (n(x.L, 5) * n(x.W, 5))) || 20, act: 'office' };
+      }) : [
+        { name: 'مكتب إداري', area: 40, act: 'office' },
+        { name: 'قاعة اجتماعات', area: 30, act: 'meeting' },
+        { name: 'صالة إنتاج', area: 200, act: 'production' },
+        { name: 'مخزن', area: 80, act: 'store' },
+        { name: 'غرفة كهرباء', area: 15, act: 'electrical' }
+      ];
+    }
+    var t = LC.totals(list);
+
+    /* توزيع أجهزة الإنذار على اللوبات: كل غرفة تتحط كتلة، ولو اللوب اتملى نفتح واحد جديد */
+    var loops = [], cur = { rooms: [], dev: 0 };
+    list.forEach(function (r) {
+      var c = LC.calcRoom(r);
+      var dev = c.det + c.sound;
+      if (dev <= 0) return;
+      if (cur.dev > 0 && cur.dev + dev > DEV_PER_LOOP) { loops.push(cur); cur = { rooms: [], dev: 0 }; }
+      cur.rooms.push({ name: r.name || 'غرفة', det: c.det, sound: c.sound, dev: dev });
+      cur.dev += dev;
+    });
+    if (cur.dev > 0) loops.push(cur);
+    if (!loops.length) loops.push({ rooms: [], dev: 0 });
+    /* لو الأجهزة أكبر من اللوب الواحد، الأجهزة الزيادة تتقسم على لوبات إضافية */
+    var extra = Math.max(0, t.loops - loops.length);
+    for (var i = 0; i < extra; i++) loops.push({ rooms: [], dev: 0, cont: true });
+
+    return { list: list, t: t, loops: loops };
+  }
+
+  function svg(model) {
+    var loops = model.loops, t = model.t;
+    var colW = 132, left = 60, top = 26;
+    var maxDev = 1;
+    loops.forEach(function (L) { maxDev = Math.max(maxDev, L.dev); });
+    var hMax = 150;
+    var w = left + loops.length * colW + 60;
+    var h = top + hMax + 150;
+    var p = [];
+
+    p.push('<rect x="0" y="0" width="' + w + '" height="' + h + '" fill="#fff"/>');
+
+    /* لوحة الإنذار */
+    var facpY = top + hMax + 26;
+    p.push('<rect x="8" y="' + facpY + '" width="' + (left - 16) + '" height="52" rx="4" fill="#eef4ff" stroke="#3b6cd4"/>');
+    p.push('<text x="' + (left / 2) + '" y="' + (facpY + 20) + '" text-anchor="middle" font-size="11" fill="#123">FACP</text>');
+    p.push('<text x="' + (left / 2) + '" y="' + (facpY + 35) + '" text-anchor="middle" font-size="9" fill="#456">' + t.panels + ' لوحة</text>');
+
+    loops.forEach(function (L, i) {
+      var x = left + i * colW + colW / 2;
+      /* خط اللوب */
+      p.push('<line x1="' + x + '" y1="' + (top + 40) + '" x2="' + x + '" y2="' + facpY + '" stroke="#3b6cd4" stroke-width="1.6"/>');
+      p.push('<circle cx="' + x + '" cy="' + facpY + '" r="3" fill="#3b6cd4"/>');
+      /* عنوان اللوب */
+      p.push('<text x="' + x + '" y="' + (top + 20) + '" text-anchor="middle" font-size="10" fill="#123">Loop ' + (i + 1) + '</text>');
+      p.push('<text x="' + x + '" y="' + (top + 33) + '" text-anchor="middle" font-size="9" fill="#456">' + L.dev + ' جهاز</text>');
+      /* بلوكات الغرف */
+      var y = top + 46;
+      L.rooms.forEach(function (r) {
+        p.push('<rect x="' + (x - 44) + '" y="' + y + '" width="88" height="30" rx="3" fill="#f6f8fb" stroke="#b9c4d4"/>');
+        p.push('<text x="' + x + '" y="' + (y + 12) + '" text-anchor="middle" font-size="9" fill="#123">' + esc(String(r.name).slice(0, 16)) + '</text>');
+        p.push('<text x="' + x + '" y="' + (y + 24) + '" text-anchor="middle" font-size="8" fill="#567">D' + r.det + ' / S' + r.sound + '</text>');
+        y += 36;
+      });
+      if (!L.rooms.length) {
+        p.push('<rect x="' + (x - 44) + '" y="' + y + '" width="88" height="30" rx="3" fill="#fbfbfc" stroke="#cdd6e2" stroke-dasharray="3 3"/>');
+        p.push('<text x="' + x + '" y="' + (y + 19) + '" text-anchor="middle" font-size="8" fill="#789">متبقي/احتياطي</text>');
+      }
+    });
+
+    /* الجزء السفلي: CCTV + داتا */
+    var by = facpY + 62;
+    p.push('<text x="10" y="' + (by + 12) + '" font-size="10" fill="#123">CCTV: ' + t.cams + ' كاميرا → ' + t.switches + ' سويتش PoE → NVR ' + t.nvr + '</text>');
+    p.push('<text x="10" y="' + (by + 30) + '" font-size="10" fill="#123">PoE: ' + t.cams + ' × ' + CAM_POE_W + ' W = ' + r1(t.poeW) + ' W</text>');
+    p.push('<text x="10" y="' + (by + 48) + '" font-size="10" fill="#123">داتا: ' + t.data + ' نقطة → ' + t.dataSwitches + ' سويتش 24 منفذ</text>');
+    return '<svg class="riser-svg" viewBox="0 0 ' + w + ' ' + h + '" width="' + w + '" height="' + h + '" role="img" aria-label="Riser">' + p.join('') + '</svg>';
+  }
+
+  function boq(model) {
+    var t = model.t;
+    var fireCable = Math.round(t.devices * FIRE_CABLE_PER_DEV + model.loops.length * 30);
+    var camCable = Math.round(t.cams * CAM_CABLE);
+    var dataCable = Math.round(t.data * DATA_CABLE);
+    var rows = [
+      ['لوحة إنذار حريق معتمدة', 'عدد', t.panels, t.loops + ' لوب ÷ 4 لوب/لوحة'],
+      ['كاشف دخان/حرارة', 'عدد', t.det, 'مساحة الغرف ÷ تغطية النشاط'],
+      ['سراين/فلاشر', 'عدد', t.sound, 'المساحة ÷ 150 م²'],
+      ['كابل إنذار مقاوم للحريق FR', 'م', fireCable, t.devices + ' جهاز × ' + FIRE_CABLE_PER_DEV + ' م + ' + model.loops.length + ' لوب × 30 م'],
+      ['كاميرا IP', 'عدد', t.cams, 'مساحة كل غرفة ÷ تغطية الكاميرا'],
+      ['سويتش PoE 24 منفذ', 'عدد', t.switches, t.cams + ' كاميرا ÷ ' + PORTS],
+      ['NVR 16 قناة', 'عدد', t.nvr, t.cams + ' كاميرا ÷ ' + NVR_CH],
+      ['هارد ديسك مراقبة', 'عدد', t.nvr, 'قرص لكل NVR (سعة حسب أيام التسجيل)'],
+      ['كابل شبكة Cat6 كاميرات', 'م', camCable, t.cams + ' × ' + CAM_CABLE + ' م'],
+      ['نقطة داتا', 'عدد', t.data, 'مساحة الغرف ÷ كثافة النشاط'],
+      ['سويتش داتا 24 منفذ', 'عدد', t.dataSwitches, t.data + ' نقطة ÷ ' + PORTS],
+      ['كابل شبكة Cat6 داتا', 'م', dataCable, t.data + ' × ' + DATA_CABLE + ' م'],
+      ['باتش بانل 24 منفذ', 'عدد', Math.max(1, t.dataSwitches), 'باتش لكل سويتش'],
+      ['مواسير مرنة', 'م', Math.round(t.devices * 8), t.devices + ' جهاز × 8 م']
+    ].filter(function (r) { return r[2] > 0; });
+
+    var body = rows.map(function (r) {
+      return '<tr><td>' + esc(r[0]) + '</td><td><span class="ltr">' + esc(r[1]) + '</span></td>' +
+        '<td class="num"><span class="ltr">' + r[2] + '</span></td><td class="note">' + esc(r[3]) + '</td></tr>';
+    }).join('');
+
+    return { rows: rows, html: '<div class="tablewrap"><table class="res"><thead><tr><th>البند</th><th>الوحدة</th><th>الكمية</th><th>إزاي اتحسب</th></tr></thead><tbody>' + body + '</tbody></table></div>' };
+  }
+
+  function csv(rows) {
+    var out = [['Item', 'Unit', 'Qty', 'Basis']];
+    rows.forEach(function (r) { out.push([r[0], r[1], r[2], r[3]]); });
+    return out.map(function (r) { return r.map(function (x) { return '"' + String(x).replace(/"/g, '""') + '"'; }).join(','); }).join('\r\n');
+  }
+
+  function render(host, state) {
+    if (!host) return;
+    var model = build(state);
+    if (!model) { host.innerHTML = ''; return; }
+    var B = boq(model);
+    host.innerHTML =
+      '<div class="card"><div class="card-head"><h2>Riser / Loops للتيار الخفيف + كمياته</h2></div><div class="card-body">' +
+      '<p class="sub">نفس الغرف اللي فوق بتتحول لمخطط: كل لوب بياخد أجهزته من الغرف بالترتيب (سعة 126 جهاز)، واللوحة الرئيسية تحت. تحت المخطط جدول كميات التيار الخفيف.</p>' +
+      '<div class="svgwrap">' + svg(model) + '</div>' +
+      '<details class="howto" open><summary>إزاي اتقسمت اللوبات؟</summary>' +
+      '<div>سعة اللوب 126 جهاز (NFPA 72). الغرف بتترتب وبندي كل غرفة أجهزتها؛ لو الغرفة الجديدة هتعدي 126 نفتح لوب جديد.</div>' +
+      '<div>عدد اللوبات النهائي = أجهزة ÷ 126 (تقريب لأعلى)، واللوحات = لوبات ÷ 4.</div>' +
+      '<div>مثال: <span class="ltr" dir="ltr">' + model.t.devices + ' dev / 126 = ' + model.t.loops + ' loops → ' + model.t.panels + ' panel(s)</span></div></details>' +
+      '<h3 style="margin:16px 0 6px;font-size:13px">كميات التيار الخفيف</h3>' + B.html +
+      '<div class="row-btns"><button class="btn" type="button" id="lcBoqCsv">صدّر كميات التيار الخفيف CSV</button></div>' +
+      '<p class="disclaimer">الكميات تقديرية للتسعير المبدئي (أطوال الكابلات بافتراضات متوسطة). الحصر النهائي من المسارات الفعلية على الرسم.</p>' +
+      '</div></div>';
+
+    var b = document.getElementById('lcBoqCsv');
+    if (b) b.addEventListener('click', function () {
+      var text = csv(B.rows);
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob(['\ufeff' + text], { type: 'text/csv;charset=utf-8' }));
+      a.download = 'lc-boq.csv'; a.click();
+    });
+  }
+
+  root.SLD_LCRISER = { render: render, build: build, boq: boq };
+})(typeof window !== 'undefined' ? window : this);
+
 /* مسار واحد: مدخلات المبنى → غرف → دوائر ولوحات → كابلات وقواطع → ملخص */
 (function (root) {
   function n(v, d) { var x = parseFloat(v); return isFinite(x) ? x : (d || 0); }
@@ -5802,6 +5979,14 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     if (!h || !window.SLD_LCROOM) return;
     try { SLD_LCROOM.render(h, state, { save: save, rerender: renderAll }); }
     catch (e) { h.innerHTML = '<pre>ERR ' + (e && e.message) + '</pre>'; }
+    renderLcRiser();
+  }
+
+  function renderLcRiser() {
+    var h = document.getElementById('lcRiserHost');
+    if (!h || !window.SLD_LCRISER) return;
+    try { SLD_LCRISER.render(h, state); }
+    catch (e) { h.innerHTML = '<pre>ERR riser ' + (e && e.message) + '</pre>'; }
   }
 
   function renderLowc() {
