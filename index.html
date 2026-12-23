@@ -5,7 +5,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="build" content="12231106">
+<meta name="build" content="12231112">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b2c47">
 <meta name="description" content="أداة MEP: حساب الأحمال والكابلات والقواطع، رسم Single Line Diagram، ميكانيكا (تكييف/سباكة/حريق)، أنظمة ضعيفة، وحصر وكميات.">
@@ -3998,7 +3998,16 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
   ];
   function act(id) { for (var i = 0; i < ACT.length; i++) if (ACT[i].id === id) return ACT[i]; return ACT[0]; }
 
-  var DEV_PER_LOOP = 126;   /* NFPA 72: أجهزة اللوب القياسية */
+  /* افتراضات تخطيطية (مش أرقام كود): سعة اللوب واللوحة بتتحكم فيها لوحة الإنذار المختارة */
+  var PLAN_DEF = { loopCap: 126, panelCap: 4, sounderPer: 150 };
+  function plan() {
+    var p = ls('sldLcPlan', null) || {};
+    return {
+      loopCap: Math.max(1, n(p.loopCap, PLAN_DEF.loopCap)),
+      panelCap: Math.max(1, n(p.panelCap, PLAN_DEF.panelCap)),
+      sounderPer: Math.max(10, n(p.sounderPer, PLAN_DEF.sounderPer))
+    };
+  }
   var CAM_POE_W = 8;        /* PoE للكاميرا */
   var SWITCH_PORTS = 24;
 
@@ -4024,7 +4033,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
     var a = act(r.act);
     var A = Math.max(0, n(r.area, 0));
     var det = a.det > 0 ? Math.max(1, Math.ceil(A / a.det)) : 0;
-    var sound = Math.ceil(A / 150);
+    var sound = Math.ceil(A / plan().sounderPer);
     var cams = a.cam > 0 ? Math.max(1, Math.ceil(A / a.cam)) : 0;
     var data = a.data > 0 ? Math.max(1, Math.ceil(A / a.data)) : 0;
     return { det: det, sound: sound, cams: cams, data: data };
@@ -4037,8 +4046,9 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
       t.det += c.det; t.sound += c.sound; t.cams += c.cams; t.data += c.data; t.area += n(r.area, 0);
     });
     t.devices = t.det + t.sound;
-    t.loops = Math.max(1, Math.ceil(t.devices / DEV_PER_LOOP));
-    t.panels = Math.max(1, Math.ceil(t.loops / 4));      /* 4 loops لكل لوحة إنذار نموذجي */
+    var P = plan();
+    t.loops = Math.max(1, Math.ceil(t.devices / P.loopCap));
+    t.panels = Math.max(1, Math.ceil(t.loops / P.panelCap));
     t.switches = t.cams > 0 ? Math.max(1, Math.ceil(t.cams / SWITCH_PORTS)) : 0;
     t.poeW = t.cams * CAM_POE_W;
     t.nvr = t.cams > 0 ? Math.max(1, Math.ceil(t.cams / 16)) : 0;   /* 16 قناة لكل NVR */
@@ -4092,9 +4102,9 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
       '</div>' +
 
       '<details class="howto" open><summary>إزاي اتحسب؟</summary>' +
-      '<div><b>المرجع:</b> NFPA 72 (كواشف/لوبات) · BS 5839 (إنذار) · تغطية الكاميرا حسب النشاط (ممارسة تصميم/كتالوجات) · IEEE 802.3af/at للـPoE</div>' +
-      '<div><b>القاعدة:</b> كواشف = المساحة ÷ تغطية النشاط؛ سراين = المساحة ÷ 150 م²؛ لوب = 126 جهاز؛ لوحة = 4 لوبات؛ كاميرات = المساحة ÷ تغطية الكاميرا؛ سويتش = 24 منفذ؛ PoE = كاميرا × 8 W؛ NVR = 16 قناة</div>' +
-      '<div><b>مثال من الشاشة:</b> <span class="ltr" dir="ltr">' + r1(t.area) + ' m² total | devices ' + t.devices + ' / 126 = ' + t.loops + ' loops | cameras ' + t.cams + ' / 24 = ' + t.switches + ' switches | PoE ' + r1(t.poeW) + ' W</span></div></details>') +
+      '<div><b>المرجع:</b> تغطية الكاشف والسراين ممارسة تصميم/كتالوج المُصنّع · IEEE 802.3af/at للـPoE. سعة اللوب وسعة اللوحة افتراض تخطيطي من عندك، مش رقم من كود.</div>' +
+      '<div><b>القاعدة:</b> كواشف = المساحة ÷ تغطية النشاط؛ سراين = المساحة ÷ ' + plan().sounderPer + ' م² (افتراضي)؛ لوب = ' + plan().loopCap + ' جهاز (افتراض تخطيطي)؛ لوحة = ' + plan().panelCap + ' لوب (افتراض تخطيطي)؛ كاميرات = المساحة ÷ تغطية الكاميرا؛ سويتش = 24 منفذ؛ PoE = كاميرا × 8 W؛ NVR = 16 قناة</div>' +
+      '<div><b>مثال من الشاشة:</b> <span class="ltr" dir="ltr">' + r1(t.area) + ' m² total | devices ' + t.devices + ' / ' + plan().loopCap + ' = ' + t.loops + ' loops | cameras ' + t.cams + ' / 24 = ' + t.switches + ' switches | PoE ' + r1(t.poeW) + ' W</span></div></details>') +
       '<p class="disclaimer">الأرقام تخطيطية للتقدير؛ اللوب النهائي ومسافات الكواشف بتراجع مع كتالوج الجهاز والكود المعتمد للمشروع.</p>' +
       '</div></div>';
 
@@ -4145,7 +4155,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
     else if (hooks && hooks.save) hooks.save();
   }
 
-  root.SLD_LCROOM = { render: render, calcRoom: calcRoom, totals: totals, ACT: ACT, addRooms: addRooms };
+  root.SLD_LCROOM = { render: render, calcRoom: calcRoom, totals: totals, ACT: ACT, addRooms: addRooms, plan: plan, setPlan: function (p) { lsSet('sldLcPlan', p); } };
 })(typeof globalThis !== 'undefined' ? globalThis : this);
 
 /* التيار الخفيف: مخطط Riser/Loops + جدول كميات، مبني على غرف lcrooms.js */
@@ -4154,7 +4164,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
   function n(v, d) { var x = parseFloat(v); return isFinite(x) ? x : d; }
   function r1(v) { return Math.round(v * 10) / 10; }
 
-  var DEV_PER_LOOP = 126;
+  var DEV_PER_LOOP = 126;   /* افتراض تخطيطي افتراضي — بيتغير من تبويب إنذار الحريق */
   var CAM_POE_W = 8;
   var PORTS = 24;
   var NVR_CH = 16;
@@ -4186,6 +4196,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
       ];
     }
     var t = LC.totals(list);
+    var PLAN = (LC.plan && LC.plan()) || { loopCap: 126, panelCap: 4 };
 
     /* توزيع أجهزة الإنذار على اللوبات: كل غرفة تتحط كتلة، ولو اللوب اتملى نفتح واحد جديد */
     var loops = [], cur = { rooms: [], dev: 0 };
@@ -4193,7 +4204,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
       var c = LC.calcRoom(r);
       var dev = c.det + c.sound;
       if (dev <= 0) return;
-      if (cur.dev > 0 && cur.dev + dev > DEV_PER_LOOP) { loops.push(cur); cur = { rooms: [], dev: 0 }; }
+      if (cur.dev > 0 && cur.dev + dev > PLAN.loopCap) { loops.push(cur); cur = { rooms: [], dev: 0 }; }
       cur.rooms.push({ name: r.name || 'غرفة', det: c.det, sound: c.sound, dev: dev });
       cur.dev += dev;
     });
@@ -4203,7 +4214,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
     var extra = Math.max(0, t.loops - loops.length);
     for (var i = 0; i < extra; i++) loops.push({ rooms: [], dev: 0, cont: true });
 
-    return { list: list, t: t, loops: loops };
+    return { list: list, t: t, loops: loops, plan: PLAN };
   }
 
   function svg(model) {
@@ -4288,7 +4299,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
     var B = boq(model);
     host.innerHTML =
       '<div class="card"><div class="card-head"><h2>Riser / Loops للتيار الخفيف + كمياته</h2></div><div class="card-body">' +
-      '<p class="sub">نفس الغرف اللي فوق بتتحول لمخطط: كل لوب بياخد أجهزته من الغرف بالترتيب (سعة 126 جهاز)، واللوحة الرئيسية تحت. تحت المخطط جدول كميات التيار الخفيف.</p>' +
+      '<p class="sub">نفس الغرف اللي فوق بتتحول لمخطط: كل لوب بياخد أجهزته من الغرف بالترتيب (سعة اللوب = ' + (model.plan ? model.plan.loopCap : DEV_PER_LOOP) + ' جهاز — افتراض تخطيطي بيتغير من تبويب إنذار الحريق)، واللوحة الرئيسية تحت. المخرجات مبدئية لحد ما تتأكد من كتالوج اللوحة.</p>' +
       '<div class="svgwrap">' + svg(model) + '</div>' +
       '<div class="qres">' +
       '<div class="qres-row"><span>كاميرات</span><b><span class="ltr">' + model.t.cams + '</span></b></div>' +
@@ -4299,9 +4310,9 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
       '<div class="qres-row"><span>سويتشات داتا</span><b><span class="ltr">' + model.t.data + ' ÷ ' + PORTS + ' = ' + model.t.dataSwitches + '</span></b></div>' +
       '</div>' +
       '<details class="howto" open><summary>إزاي اتقسمت اللوبات؟</summary>' +
-      '<div>سعة اللوب 126 جهاز (NFPA 72). الغرف بتترتب وبندي كل غرفة أجهزتها؛ لو الغرفة الجديدة هتعدي 126 نفتح لوب جديد.</div>' +
-      '<div>عدد اللوبات النهائي = أجهزة ÷ 126 (تقريب لأعلى)، واللوحات = لوبات ÷ 4.</div>' +
-      '<div>مثال: <span class="ltr" dir="ltr">' + model.t.devices + ' dev / 126 = ' + model.t.loops + ' loops → ' + model.t.panels + ' panel(s)</span></div></details>' +
+      '<div>سعة اللوب ' + (model.plan ? model.plan.loopCap : DEV_PER_LOOP) + ' جهاز — افتراض تخطيطي، مش رقم من كود: السعة الحقيقية بتحكمها لوحة الإنذار المختارة وكتالوج المُصنّع.</div>' +
+      '<div>عدد اللوبات = أجهزة ÷ سعة اللوب (تقريب لأعلى)، واللوحات = لوبات ÷ سعة اللوحة (' + (model.plan ? model.plan.panelCap : 4) + ').</div>' +
+      '<div>مثال: <span class="ltr" dir="ltr">' + model.t.devices + ' dev / ' + (model.plan ? model.plan.loopCap : DEV_PER_LOOP) + ' = ' + model.t.loops + ' loops → ' + model.t.panels + ' panel(s)</span></div></details>' +
       '<h3 style="margin:16px 0 6px;font-size:13px">كميات التيار الخفيف</h3>' + B.html +
       '<div class="row-btns"><button class="btn" type="button" id="lcBoqCsv">صدّر كميات التيار الخفيف CSV</button></div>' +
       '<p class="disclaimer">الكميات تقديرية للتسعير المبدئي (أطوال الكابلات بافتراضات متوسطة). الحصر النهائي من المسارات الفعلية على الرسم.</p>' +
@@ -4338,8 +4349,8 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
 
   /* ثوابت كل نظام مع مرجعها */
   var C = {
-    devPerLoop: { v: 126, src: 'NFPA 72 — أجهزة اللوب' },
-    loopsPerPanel: { v: 4, src: 'لوحة إنذار نموذجية 4 لوبات (كتالوج)' },
+    devPerLoop: { v: 126, src: 'افتراض تخطيطي — السعة بتحددها لوحة الإنذار المختارة وكتالوج المُصنّع' },
+    loopsPerPanel: { v: 4, src: 'افتراض تخطيطي — حسب اللوحة المختارة' },
     sounderPer: { v: 150, src: 'سبرينكلر/إنذار: سراين لكل 150 م² (BS 5839 ممارسة)' },
     poePerCam: { v: 8, src: 'IEEE 802.3af — 8 W للكاميرا' },
     ports: { v: 24, src: 'سويتش 24 منفذ' },
@@ -4415,6 +4426,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
   /* ---------- إنذار حريق ---------- */
   function fa(m) {
     var t = m.t, C2 = C;
+    var P = (root.SLD_LCROOM && root.SLD_LCROOM.plan) ? root.SLD_LCROOM.plan() : { loopCap: 126, panelCap: 4, sounderPer: 150 };
     var rows = m.list.map(function (r) {
       var c = m.LC.calcRoom(r);
       return [r.name || 'غرفة', n(r.area, 0), c.det, c.sound, c.det + c.sound];
@@ -4430,16 +4442,22 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
 
     return '<div class="card"><div class="card-head"><h2>إنذار حريق — كواشف ولوبات ولوحات</h2></div><div class="card-body">' +
       roomsNote(m) +
+      '<div class="qgrid" style="margin-bottom:6px">' +
+      '<label class="f"><span>سعة اللوب (جهاز)</span><input id="lcLoopCap" type="number" min="1" step="1" value="' + P.loopCap + '"></label>' +
+      '<label class="f"><span>سعة اللوحة (لوبات)</span><input id="lcPanelCap" type="number" min="1" step="1" value="' + P.panelCap + '"></label>' +
+      '<label class="f"><span>سراين لكل م²</span><input id="lcSounderPer" type="number" min="10" step="10" value="' + P.sounderPer + '"></label>' +
+      '</div>' +
+      '<p class="sub"><b>افتراض تخطيطي — راجعه على كتالوج لوحة الإنذار.</b> سعة اللوب/اللوحة مش رقم من كود: NFPA 72 مش بيحدد عدد أجهزة عام على اللوب، والسعة الحقيقية بتحكمها اللوحة نفسها وكتالوج المُصنّع. المخرجات تحت مبدئية لحد ما تثبتها على الكتالوج.</p>' +
       table(['الغرفة', 'المساحة m²', 'كواشف', 'سراين', 'أجهزة'], rows) +
       '<h3 style="margin:12px 0 6px;font-size:13px">النتيجة</h3>' +
       '<div class="qres">' +
       '<div class="qres-row"><span>إجمالي الأجهزة</span><b><span class="ltr">' + t.devices + '</span></b></div>' +
-      '<div class="qres-row"><span>عدد اللوبات</span><b><span class="ltr">' + t.devices + ' ÷ ' + C2.devPerLoop.v + ' = ' + t.loops + '</span></b></div>' +
-      '<div class="qres-row"><span>لوحات الإنذار</span><b><span class="ltr">' + t.loops + ' ÷ ' + C2.loopsPerPanel.v + ' = ' + t.panels + '</span></b></div>' +
+      '<div class="qres-row"><span>عدد اللوبات (مبدئي)</span><b><span class="ltr">' + t.devices + ' ÷ ' + P.loopCap + ' = ' + t.loops + '</span></b></div>' +
+      '<div class="qres-row"><span>لوحات الإنذار (مبدئي)</span><b><span class="ltr">' + t.loops + ' ÷ ' + P.panelCap + ' = ' + t.panels + '</span></b></div>' +
       '</div>' +
       '<details class="howto" open><summary>إزاي اتحسب؟</summary>' +
       '<div><b>المرجع:</b> ' + C2.devPerLoop.src + ' · ' + C2.loopsPerPanel.src + ' · ' + C2.sounderPer.src + '</div>' +
-      '<div>كواشف الغرفة = مساحتها ÷ تغطية نشاطها · سراين = المساحة ÷ ' + C2.sounderPer.v + ' · لوب = ' + C2.devPerLoop.v + ' جهاز · لوحة = ' + C2.loopsPerPanel.v + ' لوبات</div>' +
+      '<div>كواشف الغرفة = مساحتها ÷ تغطية نشاطها · سراين = المساحة ÷ ' + P.sounderPer + ' · لوب = ' + P.loopCap + ' جهاز (افتراضك) · لوحة = ' + P.panelCap + ' لوب (افتراضك)</div>' +
       '</details>' +
       '<h3 style="margin:14px 0 6px;font-size:13px">مخطط اللوبات</h3><div class="svgwrap" id="faRiser"></div>' +
       '<h3 style="margin:14px 0 6px;font-size:13px">كميات إنذار الحريق</h3>' + boqTable(boq) + csvBtn('faCsv', boq, 'إنذار الحريق') +
@@ -4579,7 +4597,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
       '</div>' + (rows.length ? boqTable(rows) : '<p class="sub">حدد عدد المخارج من تبويب التيار الخفيف القديم.</p>');
   }
 
-  function render(host, state, sys) {
+  function render(host, state, sys, hooks) {
     if (!host) return;
     var m = model();
     if (!m.LC) { host.innerHTML = '<div class="card"><div class="card-body">موديول الغرف مش محمّل.</div></div>'; return; }
@@ -4587,6 +4605,18 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
     host.innerHTML = html;
 
     if (sys === 'fa') {
+      ['lcLoopCap', 'lcPanelCap', 'lcSounderPer'].forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) el.addEventListener('change', function () {
+          var LC = root.SLD_LCROOM;
+          var p = LC.plan();
+          p.loopCap = n(document.getElementById('lcLoopCap').value, p.loopCap);
+          p.panelCap = n(document.getElementById('lcPanelCap').value, p.panelCap);
+          p.sounderPer = n(document.getElementById('lcSounderPer').value, p.sounderPer);
+          LC.setPlan(p);
+          if (hooks && hooks.rerender) hooks.rerender();
+        });
+      });
       try {
         var R = root.SLD_LCRISER;
         var box = document.getElementById('faRiser');
@@ -6855,7 +6885,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
         [tt('عدد الكواشف', 'Detectors'), String(f.detectors), tt('عدد', 'units'), tt('تغطية', 'coverage') + ' ' + f.coverage.toFixed(0) + ' m² · ' + tt('مسافة', 'spacing') + ' ' + f.spacing.toFixed(1) + ' m'],
         [tt('السارينات/الفلاشر', 'Sounders'), String(f.sounders), tt('عدد', 'units'), tt('١ لكل ١٥٠ م² (نموذجي)', '1 per 150 m² (typical)')],
         [tt('الزونات', 'Zones'), String(f.zones), tt('زون', 'zones'), tt('٢٠ كاشف لكل زون (نموذجي)', '20 detectors per zone')],
-        [tt('اللووبات', 'Loops'), String(f.loops), tt('loop', 'loops'), tt('١٢٦ جهاز لكل loop', '126 devices per loop')],
+        [tt('اللووبات', 'Loops'), String(f.loops), tt('loop', 'loops'), tt('سعة اللوب افتراض تخطيطي (تبويب إنذار الحريق)', 'loop capacity is a planning assumption (fire tab)')],
         [tt('البطارية المطلوبة', 'Battery'), f.batteryA + ' Ah', '', tt('سكون', 'standby') + ' ' + f.standby.toFixed(2) + 'A × 24h + ' + tt('إنذار', 'alarm') + ' ' + f.alarm.toFixed(2) + 'A × 5min × 1.25']
       ]);
     }
@@ -6918,19 +6948,27 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
   function importRooms(list) {
     window.__roomsAdded = (list || []).length;
     if (!list || !list.length) return;
-    state.mech = state.mech || {};
-    state.mech.rooms = state.mech.rooms || [];
+    var st = null;
+    try { st = JSON.parse(localStorage.getItem(STORE) || 'null'); } catch (e) { st = null; }
+    if (!st || !st.root) st = state;
+    st.mech = st.mech || {};
+    st.mech.rooms = st.mech.rooms || [];
     list.forEach(function (r) {
-      state.mech.rooms.push({ name: r.name, L: r.L || Math.sqrt(r.area), W: r.W || Math.sqrt(r.area), area: r.area });
+      st.mech.rooms.push({
+        name: r.name,
+        L: r.L || Math.round(Math.sqrt(r.area) * 10) / 10,
+        W: r.W || Math.round(Math.sqrt(r.area) * 10) / 10,
+        area: r.area
+      });
     });
-    /* التيار الخفيف بيقرأ من نفس المصدر */
     var lc = [];
     try { lc = JSON.parse(localStorage.getItem('sldLcRooms') || '[]'); } catch (e) { lc = []; }
     list.forEach(function (r) { lc.push({ name: r.name, area: r.area, act: 'office' }); });
     try { localStorage.setItem('sldLcRooms', JSON.stringify(lc)); } catch (e) {}
-    save();
-    renderAll();
+    try { localStorage.setItem(STORE, JSON.stringify(st)); } catch (e) { window.__roomsErr = 'quota'; }
+    state = st;
     window.__roomsTotal = (state.mech.rooms || []).length;
+    renderAll();
     var box = document.getElementById('dxfMsg');
     if (box) box.textContent = 'اتضاف ' + list.length + ' غرفة — بتتقرأ دلوقتي في الإنارة والبرايز والتكييف والحريق والتيار الخفيف والحصر والكميات.';
   }
@@ -6972,7 +7010,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
     if (!h || !window.SLD_LCSYS) return;
     var sys = LC_SYS[tab];
     if (!sys) return;
-    try { SLD_LCSYS.render(h, state, sys); }
+    try { SLD_LCSYS.render(h, state, sys, { rerender: renderAll }); }
     catch (e) { h.innerHTML = '<pre>ERR lcsys ' + (e && e.message) + '</pre>'; }
   }
 
