@@ -478,6 +478,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
   <button type="button" data-tab="elec" class="on"></button>
   <button type="button" data-tab="mech"></button>
   <button type="button" data-tab="demand"></button>
+  <button type="button" data-tab="project"></button>
   <button type="button" data-tab="design"></button>
   <button type="button" data-tab="boqtab"></button>
   <button type="button" data-tab="takeoff"></button>
@@ -540,6 +541,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
   <section id="view-demand" hidden><div id="demandHost"></div></section>
   <section id="view-boqtab" hidden><div id="boqHost"></div></section>
   <section id="view-design" hidden><div id="designHost"></div></section>
+  <section id="view-project" hidden><div id="projectHost"></div></section>
 
   <section id="view-upload" hidden><div id="uploadHost"></div></section>
 
@@ -2707,6 +2709,207 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
   root.SLD_BOQ = { build: build, render: render };
 })(typeof window !== 'undefined' ? window : this);
 
+/* مسار واحد: مدخلات المبنى → غرف → دوائر ولوحات → كابلات وقواطع → ملخص */
+(function (root) {
+  function n(v, d) { var x = parseFloat(v); return isFinite(x) ? x : (d || 0); }
+  function uid() { return 'n' + Math.random().toString(36).slice(2, 9); }
+
+  function defaults() {
+    return { act: 'office', area: 600, floors: 2, height: 3.0, roomTarget: 45, name: 'مشروع جديد', done: false };
+  }
+
+  function makeRooms(w) {
+    var total = n(w.area, 100);
+    var per = Math.max(12, n(w.roomTarget, 45));
+    var count = Math.max(3, Math.round(total / per));
+    var each = total / count;
+    var L = Math.sqrt(each * 1.3);
+    var rooms = [];
+    for (var i = 0; i < count; i++) {
+      rooms.push({
+        name: 'غرفة ' + (i + 1), rtype: 'office',
+        L: Math.round(L * 10) / 10, W: Math.round((each / L) * 10) / 10, H: n(w.height, 3),
+        orient: ['N', 'E', 'S', 'W'][i % 4], exposed: 50, wallType: 'brick', roofType: 'concrete',
+        glassA: Math.round(each * 0.12 * 10) / 10, glassType: 'single', glassOrient: ['N', 'E', 'S', 'W'][i % 4], shading: 1,
+        people: Math.max(1, Math.round(each / 10)), activity: 'seated',
+        lightWm2: 12, equipW: Math.round(each * 8), ach: 1, ventLs: 10
+      });
+    }
+    return rooms;
+  }
+
+  function buildTree(state, rooms, w) {
+    var floors = Math.max(1, Math.min(10, Math.round(n(w.floors, 1))));
+    var perFloor = Math.ceil(rooms.length / floors);
+    var children = [];
+    for (var f = 0; f < floors; f++) {
+      var slice = rooms.slice(f * perFloor, (f + 1) * perFloor);
+      if (!slice.length) continue;
+      var loads = [];
+      slice.forEach(function (r) {
+        var area = n(r.L) * n(r.W);
+        var lightKw = area * n(r.lightWm2, 12) / 1000;
+        var sockKw = area * 20 / 1000;
+        var tr = root.SLD_LOAD ? root.SLD_LOAD.calcRoom(r).tr : area * 0.13 / 3.517;
+        var acKw = tr * 3.517 / 3.0;
+        loads.push({ id: uid(), type: 'load', name: 'إنارة — ' + r.name, mode: 'kW', value: Math.max(0.2, Math.round(lightKw * 100) / 100), phases: 1, pf: 0.95, kd: 1, lengthM: 18 });
+        loads.push({ id: uid(), type: 'load', name: 'مآخذ — ' + r.name, mode: 'kW', value: Math.max(0.5, Math.round(sockKw * 100) / 100), phases: 1, pf: 0.9, kd: 0.7, lengthM: 20 });
+        loads.push({ id: uid(), type: 'load', name: 'تكييف — ' + r.name, mode: 'kW', value: Math.max(0.5, Math.round(acKw * 100) / 100), phases: 1, pf: 0.85, kd: 0.9, lengthM: 22 });
+      });
+      children.push({ id: uid(), type: 'panel', name: 'لوحة الدور ' + (f + 1) + ' DP-' + (f + 1), lengthM: 15, kd: 0.9, children: loads });
+    }
+    return { id: uid(), type: 'panel', name: 'اللوحة الرئيسية MDB', lengthM: 20, kd: 1, children: children };
+  }
+
+  function generate(state) {
+    var w = state.wizard || defaults();
+    var rooms = (state.upload && state.upload.rooms && state.upload.rooms.length)
+      ? state.upload.rooms.map(function (r, i) {
+          var L = Math.round(Math.sqrt(r.area * 1.3) * 10) / 10;
+          return {
+            name: r.name || ('غرفة ' + (i + 1)), rtype: root.SLD_PERROOM ? root.SLD_PERROOM.guess(r.name) : 'office',
+            L: L, W: Math.round((r.area / L) * 10) / 10, H: n(w.height, 3),
+            orient: ['N', 'E', 'S', 'W'][i % 4], exposed: 50, wallType: 'brick', roofType: 'concrete',
+            glassA: Math.round(r.area * 0.12 * 10) / 10, glassType: 'single', glassOrient: ['N', 'E', 'S', 'W'][i % 4], shading: 1,
+            people: Math.max(1, Math.round(r.area / 10)), activity: 'seated',
+            lightWm2: 12, equipW: Math.round(r.area * 8), ach: 1, ventLs: 10
+          };
+        })
+      : makeRooms(w);
+
+    state.mech.rooms = rooms;
+    state.mech.area = n(w.area, 100);
+    state.mech.height = n(w.height, 3);
+    state.root = buildTree(state, rooms, w);
+    if (!state.demand) state.demand = { rows: {} };
+    state.demand.area = n(w.area, 100);
+    state.demand.code = state.settings.code;
+    if (root.SLD_PERROOM) {
+      var t = root.SLD_PERROOM.totals(rooms);
+      state.lowc = state.lowc || {};
+      state.lowc.cctv = state.lowc.cctv || {};
+      state.lowc.cctv.cameras = Math.max(1, t.cams);
+    }
+    state.project = state.project || {};
+    state.project.name = w.name || 'مشروع';
+    w.done = true;
+    state.wizard = w;
+    return state;
+  }
+
+  function summary(state) {
+    var rooms = (state.mech && state.mech.rooms) || [];
+    var tr = 0, area = 0, det = 0, cams = 0, circuits = 0, kw = 0;
+    rooms.forEach(function (r) {
+      area += n(r.L) * n(r.W);
+      if (root.SLD_LOAD) tr += root.SLD_LOAD.calcRoom(r).tr;
+      if (root.SLD_PERROOM) { var d = root.SLD_PERROOM.design(r); det += d.detCount; cams += d.cams; }
+    });
+    (function walk(node) {
+      (node.children || []).forEach(function (c) {
+        if (c.type === 'load') { circuits++; kw += n(c.value) * (c.mode === 'A' ? 0.23 * n(c.pf, 1) : 1); }
+        else walk(c);
+      });
+    })(state.root || { children: [] });
+    return { rooms: rooms.length, area: area, tr: tr, det: det, cams: cams, circuits: circuits, kw: kw };
+  }
+
+  function summaryCards(s, state, tt, esc) {
+    var rows = [
+      [tt('الغرف', 'Rooms'), s.rooms, tt('من الرسمة أو من تقسيم المساحة', 'from the drawing or the area split')],
+      [tt('المساحة', 'Area'), s.area.toFixed(0) + ' m²', ''],
+      [tt('الدوائر', 'Circuits'), s.circuits, tt('إنارة + مآخذ + تكييف لكل غرفة', 'lighting + sockets + HVAC per room')],
+      [tt('الحمل المتصل', 'Connected load'), s.kw.toFixed(1) + ' kW', tt('من شجرة اللوحات', 'from the panel tree')],
+      [tt('حمل التبريد', 'Cooling load'), s.tr.toFixed(1) + ' TR', tt('حساب بند بند لكل غرفة', 'item-by-item per room')],
+      [tt('الكواشف', 'Detectors'), s.det, tt('لكل غرفة حسب نوعها', 'per room by type')],
+      [tt('الكاميرات', 'Cameras'), s.cams, tt('لكل غرفة حسب تغطيتها', 'per room coverage')]
+    ];
+    return '<div class="card"><div class="card-head"><h2>' + tt('النتيجة', 'Result') + '</h2><div class="spacer"></div>' +
+      '<button class="btn" id="wz-rep" type="button">' + tt('جدول الأحمال', 'Load schedule') + '</button> ' +
+      '<button class="btn" id="wz-sld" type="button">' + tt('الرسم (SLD)', 'SLD') + '</button> ' +
+      '<button class="btn solid" id="wz-boq" type="button">' + tt('BOQ', 'BOQ') + '</button></div>' +
+      '<div class="card-body"><div class="qres">' + rows.map(function (r) {
+        return '<div class="qres-row"><span>' + r[0] + '</span><b><span class="ltr">' + r[1] + '</span></b></div>' + (r[2] ? '<div class="sub">' + r[2] + '</div>' : '');
+      }).join('') + '</div></div></div>';
+  }
+
+  function render(host, state, lang, H) {
+    var tt = H.tt, esc = H.esc;
+    if (!state.wizard) state.wizard = defaults();
+    var w = state.wizard;
+    var ACT = root.SLD_DESIGN ? root.SLD_DESIGN.ACT : {};
+    var actOpts = Object.keys(ACT).map(function (k) {
+      return '<option value="' + k + '"' + (w.act === k ? ' selected' : '') + '>' + esc(lang === 'en' ? ACT[k].en : ACT[k].ar) + '</option>';
+    }).join('');
+    var s = summary(state);
+
+    host.innerHTML =
+      '<div class="card"><div class="card-head"><h2>' + tt('مشروع: مدخلات → تصميم كامل', 'Project: inputs -> full design') + '</h2></div>' +
+      '<div class="card-body"><div class="qgrid">' +
+      '<label class="f"><span>' + tt('اسم المشروع', 'Project name') + '</span><input id="wz-name" type="text" value="' + esc(w.name) + '"></label>' +
+      '<label class="f"><span>' + tt('الاستخدام', 'Usage') + '</span><select id="wz-act">' + actOpts + '</select></label>' +
+      '<label class="f"><span>' + tt('المساحة الكلية م²', 'Total area m²') + '</span><input id="wz-area" type="number" min="20" step="10" value="' + w.area + '"></label>' +
+      '<label class="f"><span>' + tt('عدد الأدوار', 'Floors') + '</span><input id="wz-floors" type="number" min="1" max="10" step="1" value="' + w.floors + '"></label>' +
+      '<label class="f"><span>' + tt('ارتفاع الدور م', 'Floor height m') + '</span><input id="wz-height" type="number" min="2.4" max="8" step="0.1" value="' + w.height + '"></label>' +
+      '<label class="f"><span>' + tt('متوسط مساحة الغرفة م²', 'Room size m²') + '</span><input id="wz-room" type="number" min="12" step="5" value="' + w.roomTarget + '"></label>' +
+      '</div>' +
+      '<div class="chips" style="margin-top:8px">' +
+      '<button class="btn solid" id="wz-go" type="button">' + tt('اشتغل — اعمل التصميم', 'Run - build the design') + '</button>' +
+      '<button class="btn" id="wz-dxf" type="button">' + tt('ارفع DXF (اختياري)', 'Upload DXF (optional)') + '</button>' +
+      '<input type="file" id="wz-file" accept=".dxf,.DXF" style="display:none">' +
+      '</div>' +
+      '<p class="sub">' + tt('الرسمة اختيارية: لو رفعتها الغرف بتتقرأ منها، ولو لأ التطبيق يقسم المساحة لغرف ويوزعها على الأدوار. بعد التوليد تقدر تعدّل أي غرفة أو دائرة.', 'The drawing is optional: with it rooms are read from it; without it the area is split into rooms across floors. Everything stays editable after generating.') + '</p></div></div>' +
+      (w.done ? summaryCards(s, state, tt, esc) : '') +
+      '<p class="disclaimer">' + tt('تصميم مبدئي للتخطيط: الدوائر والتقسيم مقترحة حسب الكود المختار والكثافات القياسية. التصميم النهائي مسؤولية مهندس معتمد.', 'Preliminary design: circuits and distribution are proposed from the selected code and standard densities. Final design is the responsibility of a licensed engineer.') + '</p>';
+
+    function bind(id, key, isNum) {
+      var el = host.querySelector('#' + id);
+      if (!el) return;
+      el.addEventListener('change', function () {
+        state.wizard[key] = isNum ? (parseFloat(this.value) || 0) : this.value;
+        H.save();
+      });
+    }
+    bind('wz-name', 'name', false);
+    bind('wz-act', 'act', false);
+    bind('wz-area', 'area', true);
+    bind('wz-floors', 'floors', true);
+    bind('wz-height', 'height', true);
+    bind('wz-room', 'roomTarget', true);
+
+    var fileEl = host.querySelector('#wz-file');
+    host.querySelector('#wz-dxf').addEventListener('click', function () { fileEl.click(); });
+    fileEl.addEventListener('change', function () {
+      var f = this.files && this.files[0];
+      if (!f) return;
+      var rd = new FileReader();
+      rd.onload = function () {
+        try {
+          state.upload = window.SLD_DXF.parse(String(rd.result));
+          state.upload.name = f.name;
+          H.save(); H.rerender();
+        } catch (e) { }
+      };
+      rd.readAsText(f, 'utf-8');
+    });
+
+    host.querySelector('#wz-go').addEventListener('click', function () {
+      generate(state);
+      H.save(); H.rerender();
+      if (H.toast) H.toast(tt('تم توليد التصميم', 'Design generated'));
+    });
+
+    var toSld = host.querySelector('#wz-sld');
+    if (toSld) toSld.addEventListener('click', function () { state.tab = 'elec'; state.sub = 'sld'; H.save(); H.rerender(); });
+    var toBoq = host.querySelector('#wz-boq');
+    if (toBoq) toBoq.addEventListener('click', function () { state.tab = 'boqtab'; H.save(); H.rerender(); });
+    var toRep = host.querySelector('#wz-rep');
+    if (toRep) toRep.addEventListener('click', function () { state.tab = 'elec'; state.sub = 'results'; H.save(); H.rerender(); });
+  }
+
+  root.SLD_WIZARD = { defaults: defaults, generate: generate, summary: summary, render: render, makeRooms: makeRooms, buildTree: buildTree };
+})(typeof window !== 'undefined' ? window : this);
+
 /* إنذار وكاميرات لكل غرفة على حدة — حسب نوع الغرفة ومساحتها (NFPA 72 / BS 5839 + تغطية الكاميرا) */
 (function (root) {
   /* لكل نوع غرفة: نوع الكاشف، مساحة التغطية، أقصى مسافة بين الكواشف، تغطية الكاميرا، ومصدره */
@@ -3608,6 +3811,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
       codeChanged: 'اتغير الكود — النتائج اتحدّثت',
       tabMech: 'ميكانيكا',
       tabDemand: 'تقدير الأحمال',
+      tabProject: 'مشروع',
       tabDesign: 'تصميم تلقائي',
       tabBoqMain: 'كميات BOQ',
       tabLowc: 'Low Current',
@@ -3760,6 +3964,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
       codeChanged: 'Code changed - results updated',
       tabMech: 'Mechanical',
       tabDemand: 'Load estimate',
+      tabProject: 'Project',
       tabDesign: 'Auto design',
       tabBoq: 'BOQ',
       tabLowc: 'Low Current',
@@ -4019,7 +4224,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     document.getElementById('resetBtn').textContent = t('reset');
     document.getElementById('svgBtn').textContent = t('svg');
 
-    var topMap = { elec: 'tabElec', mech: 'tabMech', demand: 'tabDemand', design: 'tabDesign', boqtab: 'tabBoqMain', takeoff: 'tabTakeoff', codes: 'tabCodes', guide: 'tabGuide' };
+    var topMap = { elec: 'tabElec', mech: 'tabMech', demand: 'tabDemand', project: 'tabProject', design: 'tabDesign', boqtab: 'tabBoqMain', takeoff: 'tabTakeoff', codes: 'tabCodes', guide: 'tabGuide' };
     var tabs = document.querySelectorAll('.tabs:not(.subtabs) button');
     for (var i = 0; i < tabs.length; i++) {
       var k = tabs[i].getAttribute('data-tab');
@@ -4047,6 +4252,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     show('view-demand', tab === 'demand');
     show('view-boqtab', tab === 'boqtab');
     show('view-design', tab === 'design');
+    show('view-project', tab === 'project');
     show('view-upload', tab === 'takeoff');
     show('view-codes', tab === 'codes');
     show('view-guide', tab === 'guide');
@@ -4442,6 +4648,12 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
       [tt('قطر ماسورة التبريد', 'CHW pipe'), 'DN ' + w.dn, 'mm', tt('سرعة', 'velocity') + ' ' + m.chwVel + ' m/s'],
       [tt('الوحدة المقترحة', 'Suggested unit'), u[0].type, '', u[0].note]
     ]);
+  }
+
+  function renderProject() {
+    var host = document.getElementById('projectHost');
+    if (!host || !window.SLD_WIZARD) return;
+    window.SLD_WIZARD.render(host, state, lang, { tt: tt, esc: esc, save: save, rerender: renderAll, toast: toast });
   }
 
   function renderDesign() {
@@ -5454,6 +5666,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     renderDemand();
     renderBoqTab();
     renderDesign();
+    renderProject();
     renderUpload();
     renderLowc();
     renderCodes();
@@ -5497,6 +5710,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     if (tab === 'demand') renderDemand();
     if (tab === 'boqtab') renderBoqTab();
     if (tab === 'design') renderDesign();
+    if (tab === 'project') renderProject();
       if (tab === 'takeoff') { renderUpload(); renderBoq(); }
       if (tab === 'codes') renderCodes();
       if (tab === 'guide') renderGuide();
