@@ -2555,20 +2555,42 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
       add('P', 'DRN', 'مواسير صرف', 'م.ط', ceil(fxTotal * 5), '5 م.ط لكل تجهيزة (تقديري)', true);
     }
 
-    /* حريق */
+    /* حريق: الكواشف لكل غرفة على حدة */
     if (state.mech && state.mech.hazard) {
       var FA = n(state.mech.area) || A;
-      add('F', 'SMK', 'كاشف دخان', 'عدد', ceil(FA / 60), 'كاشف لكل 60 م² (كود الحريق — تقديري)', true);
+      if (rooms.length && root.SLD_PERROOM) {
+        rooms.forEach(function (r) {
+          var d = root.SLD_PERROOM.design(r);
+          if (!d.detCount) return;
+          add('F', 'DET-' + d.rtype, (d.detKind === 'heat' ? 'كاشف حرارة — ' : 'كاشف دخان — ') + (r.name || 'غرفة'), 'عدد', d.detCount,
+            'غرفة ' + d.A.toFixed(0) + ' م² ÷ ' + d.detCov + ' م² للكاشف · ' + d.src, false);
+        });
+      } else {
+        add('F', 'SMK', 'كاشف دخان', 'عدد', ceil(FA / 60), 'كاشف لكل 60 م² (تقديري — لا توجد غرف)', true);
+      }
       add('F', 'SPK', 'رأس سبرنكلر', 'عدد', ceil(FA / 12), 'رأس لكل 12 م² (خطورة عادية)', true);
       add('F', 'EXT', 'طفاية حريق', 'عدد', Math.max(1, ceil(FA / 200)), 'طفاية لكل 200 م²', true);
     }
 
     /* Low current */
     var lc = state.lowc || {};
-    if (lc.cctv && n(lc.cctv.cameras)) {
-      add('L', 'CAM', 'كاميرا', 'عدد', n(lc.cctv.cameras), 'من تبويب الكاميرات');
+    var camTotal = lc.cctv ? n(lc.cctv.cameras) : 0;
+    if (rooms.length && root.SLD_PERROOM) {
+      var perCam = root.SLD_PERROOM.totals(rooms).cams;
+      if (perCam > 0) {
+        rooms.forEach(function (r) {
+          var d = root.SLD_PERROOM.design(r);
+          if (!d.cams) return;
+          add('L', 'CAM-R', 'كاميرا — ' + (r.name || 'غرفة'), 'عدد', d.cams, 'تغطية ' + d.camCov + ' م² للكاميرا × مساحة ' + d.A.toFixed(0) + ' م²', true);
+        });
+        camTotal = Math.max(camTotal, perCam);
+      }
+    } else if (camTotal) {
+      add('L', 'CAM', 'كاميرا', 'عدد', camTotal, 'من تبويب الكاميرات');
+    }
+    if (camTotal) {
       add('L', 'NVR', 'مسجل NVR', 'عدد', 1, 'من عدد الكاميرات والتخزين');
-      add('L', 'POE', 'سويتش PoE', 'عدد', ceil(n(lc.cctv.cameras) / 24), 'كاميرا لكل 24 منفذ');
+      add('L', 'POE', 'سويتش PoE', 'عدد', ceil(camTotal / 24), 'كاميرا لكل 24 منفذ');
     }
     if (lc.access && n(lc.access.doors)) {
       add('L', 'ACS', 'قارئ كارت/بصمة', 'عدد', n(lc.access.doors), 'من تبويب الأكسس: عدد الأبواب');
@@ -2683,6 +2705,81 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
   }
 
   root.SLD_BOQ = { build: build, render: render };
+})(typeof window !== 'undefined' ? window : this);
+
+/* إنذار وكاميرات لكل غرفة على حدة — حسب نوع الغرفة ومساحتها (NFPA 72 / BS 5839 + تغطية الكاميرا) */
+(function (root) {
+  /* لكل نوع غرفة: نوع الكاشف، مساحة التغطية، أقصى مسافة بين الكواشف، تغطية الكاميرا، ومصدره */
+  var T = {
+    office:    { ar: 'مكتب', en: 'Office',        det: 'smoke', detCov: 80, space: 9.1, cam: 80,  src: 'NFPA 72 — دخان 9.1 م تباعد / ~80 م² للكاشف' },
+    meeting:   { ar: 'اجتماعات', en: 'Meeting',   det: 'smoke', detCov: 80, space: 9.1, cam: 60,  src: 'NFPA 72 — دخان 9.1 م تباعد' },
+    corridor:  { ar: 'طرقة', en: 'Corridor',      det: 'smoke', detCov: 60, space: 9.1, cam: 100, src: 'NFPA 72 — دخان في الطرقات بتباعد 9.1 م' },
+    bathroom:  { ar: 'حمام', en: 'Bathroom',      det: 'none',  detCov: 0,  space: 0,   cam: 0,   src: 'NFPA 72 — حمامات صغيرة (< 5.6 م²) مستثناة' },
+    kitchen:   { ar: 'مطبخ', en: 'Kitchen',       det: 'heat',  detCov: 50, space: 6.4, cam: 60,  src: 'NFPA 72 — حرارة (لا دخان) لتجنب الإنذار الكاذب من البخار' },
+    storage:   { ar: 'مخزن', en: 'Storage',       det: 'smoke', detCov: 80, space: 9.1, cam: 150, src: 'NFPA 72 — دخان 80 م²' },
+    stair:     { ar: 'سلم', en: 'Stair',          det: 'smoke', detCov: 40, space: 9.1, cam: 0,   src: 'NFPA 72 — كاشف عند كل بسطة/دور' },
+    electrical:{ ar: 'كهرباء/لوحات', en: 'Electrical', det: 'heat', detCov: 50, space: 6.4, cam: 40, src: 'NFPA 72 — حرارة لغرف الكهرباء' },
+    server:    { ar: 'سيرفر/داتا', en: 'Server',  det: 'smoke', detCov: 40, space: 9.1, cam: 40,  src: 'NFPA 72/75 — كشف مبكر لغرف السيرفر' },
+    lobby:     { ar: 'استقبال/لوبي', en: 'Lobby', det: 'smoke', detCov: 80, space: 9.1, cam: 80,  src: 'NFPA 72 — دخان 80 م²' },
+    parking:   { ar: 'جراج', en: 'Parking',       det: 'heat',  detCov: 50, space: 6.4, cam: 200, src: 'NFPA 72 — حرارة/دخان حسب الكود المحلي' },
+    lab:       { ar: 'معمل', en: 'Lab',           det: 'smoke', detCov: 60, space: 9.1, cam: 80,  src: 'NFPA 72 — دخان 60 م²' },
+    prayer:    { ar: 'صلاة', en: 'Prayer',        det: 'smoke', detCov: 80, space: 9.1, cam: 100, src: 'NFPA 72 — دخان 80 م²' }
+  };
+  var KEYS = Object.keys(T);
+
+  /* تخمين نوع الغرفة من اسمها لو المستخدم مااختارش */
+  function guess(name) {
+    var n = (name || '').toLowerCase();
+    if (/حمام|wc|toilet|bath/.test(n)) return 'bathroom';
+    if (/مطبخ|kitchen|pantry/.test(n)) return 'kitchen';
+    if (/طرق|corridor|hall|ممر/.test(n)) return 'corridor';
+    if (/سلم|stair/.test(n)) return 'stair';
+    if (/كهرب|electric|panel|لوح/.test(n)) return 'electrical';
+    if (/سيرفر|server|data|داتا/.test(n)) return 'server';
+    if (/مخزن|store|storage/.test(n)) return 'storage';
+    if (/اجتماع|meeting/.test(n)) return 'meeting';
+    if (/استقبال|lobby|reception/.test(n)) return 'lobby';
+    if (/جراج|parking|garage/.test(n)) return 'parking';
+    if (/معمل|lab/.test(n)) return 'lab';
+    if (/صلا|mosque|مسجد/.test(n)) return 'prayer';
+    if (/مكتب|office|إدار|admin/.test(n)) return 'office';
+    return 'office';
+  }
+
+  function design(room) {
+    var rtype = room.rtype || guess(room.name);
+    var t = T[rtype] || T.office;
+    var A = (parseFloat(room.L) || 0) * (parseFloat(room.W) || 0);
+    var H = parseFloat(room.H) || 2.8;
+    var detCount = 0, note = '';
+    if (t.det !== 'none' && A > 0) {
+      if (rtype === 'stair') detCount = 1;                       /* كاشف عند كل دور */
+      else if (rtype === 'bathroom' && A <= 5.6) detCount = 0;   /* مستثنى */
+      else detCount = Math.max(1, Math.ceil(A / t.detCov));
+      if (H > 4 && detCount > 0) { detCount = Math.ceil(detCount * 1.25); note = 'سقف عالي > 4 م (+25% كواشف)'; }
+      if (rtype === 'bathroom' && A > 5.6) { t = T.kitchen; detCount = Math.max(1, Math.ceil(A / 50)); }
+    }
+    var cams = t.cam > 0 ? Math.max(0, Math.ceil(A / t.cam)) : 0;
+    return {
+      rtype: rtype, label: t, A: A, H: H,
+      detKind: t.det, detCount: detCount, detCov: t.detCov, space: t.space,
+      cams: cams, camCov: t.cam, note: note, src: t.src
+    };
+  }
+
+  function totals(rooms) {
+    var o = { smoke: 0, heat: 0, none: 0, cams: 0, rooms: 0, area: 0 };
+    (rooms || []).forEach(function (r) {
+      var d = design(r);
+      if (d.detKind === 'smoke') o.smoke += d.detCount;
+      else if (d.detKind === 'heat') o.heat += d.detCount;
+      else o.none++;
+      o.cams += d.cams; o.rooms++; o.area += d.A;
+    });
+    return o;
+  }
+
+  root.SLD_PERROOM = { T: T, KEYS: KEYS, guess: guess, design: design, totals: totals };
 })(typeof window !== 'undefined' ? window : this);
 
 /* محرك قرارات هندسية: نشاط + مساحة → كل التصميم المبدئي (كهرباء / ميكانيكا / تيار خفيف) بمصادره */
@@ -2848,6 +2945,45 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     };
   }
 
+
+  function perRoomCard(state, lang, tt, esc) {
+    var P = root.SLD_PERROOM;
+    var rooms = (state.mech && state.mech.rooms) || [];
+    if (!P) return '';
+    if (!rooms.length) {
+      return '<div class="card"><div class="card-head"><h2>' + tt('٤) الإنذار والكاميرات لكل غرفة', '4) Fire alarm & CCTV per room') + '</h2></div><div class="card-body">' +
+        '<p class="sub">' + tt('ارفع الرسمة في تبويب «حصر» لاستخراج الغرف، أو أضف غرف في تبويب «حساب الحمل» — وبعدها كل غرفة هتتحسب لوحدها: كاشف ولا لأ، وعدد الكواشف والمسافة بينها، وعدد الكاميرات.', 'Extract rooms from the drawing (Take-off) or add them in Cooling load - then each room is designed on its own.') + '</p></div></div>';
+    }
+    var tot = P.totals(rooms);
+    var rows = rooms.map(function (r, i) {
+      var d = P.design(r);
+      var opts = P.KEYS.map(function (k) {
+        return '<option value="' + k + '"' + (d.rtype === k ? ' selected' : '') + '>' + esc(lang === 'en' ? P.T[k].en : P.T[k].ar) + '</option>';
+      }).join('');
+      var detTxt = d.detKind === 'none' ? tt('لا يحتاج', 'not required') : (d.detKind === 'smoke' ? tt('دخان', 'Smoke') : tt('حرارة', 'Heat'));
+      return '<tr>' +
+        '<td data-l="' + tt('الغرفة', 'Room') + '">' + esc(r.name || ('#' + (i + 1))) + '</td>' +
+        '<td data-l="' + tt('النوع', 'Type') + '"><select class="rin" data-rtype="' + i + '">' + opts + '</select></td>' +
+        '<td data-l="m²" class="num"><span class="ltr">' + d.A.toFixed(1) + '</span></td>' +
+        '<td data-l="' + tt('الكاشف', 'Detector') + '">' + detTxt + '</td>' +
+        '<td data-l="' + tt('العدد', 'Count') + '" class="num"><b><span class="ltr">' + d.detCount + '</span></b></td>' +
+        '<td data-l="' + tt('تباعد', 'Spacing') + '" class="num"><span class="ltr">' + (d.space ? d.space.toFixed(1) + ' m' : '-') + '</span></td>' +
+        '<td data-l="' + tt('كاميرات', 'Cameras') + '" class="num"><span class="ltr">' + d.cams + '</span></td>' +
+        '<td data-l="' + tt('المصدر', 'Source') + '" class="sub">' + esc(d.src) + (d.note ? ' · ' + esc(d.note) : '') + '</td>' +
+        '</tr>';
+    }).join('');
+    return '<div class="card"><div class="card-head"><h2>' + tt('٤) الإنذار والكاميرات لكل غرفة', '4) Fire alarm & CCTV per room') + '</h2></div>' +
+      '<div class="card-body"><div class="tablewrap"><table class="res gtbl"><thead><tr>' +
+      '<th>' + tt('الغرفة', 'Room') + '</th><th>' + tt('النوع', 'Type') + '</th><th>m²</th><th>' + tt('الكاشف', 'Detector') + '</th><th>' + tt('العدد', 'Count') + '</th><th>' + tt('تباعد', 'Spacing') + '</th><th>' + tt('كاميرات', 'Cameras') + '</th><th>' + tt('المصدر', 'Source') + '</th>' +
+      '</tr></thead><tbody>' + rows + '</tbody></table></div>' +
+      '<div class="qres" style="margin-top:8px">' +
+      '<div class="qres-row"><span>' + tt('كواشف دخان', 'Smoke detectors') + '</span><b><span class="ltr">' + tot.smoke + '</span></b></div>' +
+      '<div class="qres-row"><span>' + tt('كواشف حرارة', 'Heat detectors') + '</span><b><span class="ltr">' + tot.heat + '</span></b></div>' +
+      '<div class="qres-row"><span>' + tt('كاميرات', 'Cameras') + '</span><b><span class="ltr">' + tot.cams + '</span></b></div>' +
+      '<div class="sub">' + tt('العدد لكل غرفة على حدة حسب مساحتها ونوعها — مش على المساحة الإجمالية.', 'Counts are per room from its own area and type - not the building total.') + '</div>' +
+      '</div></div></div>';
+  }
+
   function render(host, state, lang, H) {
     var tt = H.tt, esc = H.esc;
     if (!state.design) state.design = defaults();
@@ -2908,6 +3044,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
         [tt('أبواب أكسس', 'Access doors'), c.accessDoors + '', tt('باب لكل 400 م²', 'one per 400 m²')]
       ]) +
 
+      perRoomCard(state, lang, tt, esc) +
       '<p class="disclaimer">' + tt('القرارات مبنية على جداول نشاط (كثافات إنارة/تكييف/تهوية/كواشف) مرجعها مذكور تحت كل بند؛ الأرقام تقديرية للتخطيط المبدئي والتصميم النهائي ببرنامج معتمد.', 'Decisions come from activity profiles (lighting/HVAC/ventilation/detector densities) with each source shown; figures are preliminary and final design needs certified software.') + '</p>';
 
     function bind(id, key, num) {
@@ -2924,6 +3061,16 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     bind('dz-dv', 'ductV', true);
     bind('dz-cv', 'chwV', true);
     bind('dz-dt', 'chwDT', true);
+
+    host.querySelectorAll('[data-rtype]').forEach(function (el) {
+      el.addEventListener('change', function () {
+        var i = parseInt(this.getAttribute('data-rtype'), 10);
+        if (state.mech.rooms && state.mech.rooms[i]) {
+          state.mech.rooms[i].rtype = this.value;
+          H.save(); H.rerender();
+        }
+      });
+    });
 
     var ap = host.querySelector('#dz-apply');
     if (ap) ap.addEventListener('click', function () {
