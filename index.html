@@ -5,7 +5,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="build" content="12231148">
+<meta name="build" content="12231150">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b2c47">
 <meta name="description" content="أداة MEP: حساب الأحمال والكابلات والقواطع، رسم Single Line Diagram، ميكانيكا (تكييف/سباكة/حريق)، أنظمة ضعيفة، وحصر وكميات.">
@@ -4888,10 +4888,29 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
       '<option value="auto">تلقائي (تقدير)</option><option value="mm">مم mm</option><option value="cm">سم cm</option><option value="m">متر m</option>' +
       '</select></label>' +
       '</div>' +
-      '<div class="row-btns" style="margin-top:6px"><button class="btn" type="button" id="' + IDL + '">تحميل أداة استخراج الغرف لأوتوكاد (LISP)</button></div>' +
+      '<div class="row-btns" style="margin-top:6px"><button class="btn" type="button" id="' + IDL + '">تحميل أداة استخراج الغرف لأوتوكاد (LISP)</button>' +
+      '<button class="btn primary" type="button" id="' + IDS + '">تحميل سكربتات الأنظمة للرسم في أوتوكاد (LISP)</button></div>' +
       '<div id="' + IDO + '"></div>' +
       '</div></div>';
 
+    var sysEl = document.getElementById(IDS);
+    if (sysEl) sysEl.addEventListener('click', function () {
+      if (!root.SLD_ACAD || !root.SLD_ACAD.lispSystems) return;
+      var rooms = [];
+      try {
+        var st = JSON.parse(localStorage.getItem('sld-state-v1') || '{}');
+        rooms = ((st.mech || {}).rooms || []).map(function (r) {
+          return { name: r.name, L: r.L, W: r.W, area: r.area };
+        });
+      } catch (e) { rooms = []; }
+      if (!rooms.length) { alert('مفيش غرف — استورد الغرف الأول (DXF أو CSV) وبعدين حمّل السكربت.'); return; }
+      var proj = '';
+      try { proj = (JSON.parse(localStorage.getItem('sld-state-v1') || '{}').project || {}).name || ''; } catch (e) {}
+      var out = root.SLD_ACAD.lispSystems(rooms, { project: proj });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([out.text], { type: 'text/plain;charset=utf-8' }));
+      a.download = 'sld-systems.lsp'; a.click();
+    });
     var lispEl = document.getElementById(IDL);
     if (lispEl) lispEl.addEventListener('click', function () {
       if (!root.SLD_ACAD) return;
@@ -5207,7 +5226,198 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
     ].join('\n');
   }
 
-  root.SLD_ACAD = { dxfFromStudio: dxfFromStudio, lispFromStudio: lispFromStudio, lispRoomExport: lispRoomExport };
+
+  /* ---------- سكربتات الأنظمة (شوب دروينج) ---------- */
+  var ACTS = {
+    office:     { ar: 'مكتب',        lux: 500, socket: 12, detCov: 80,  cam: 80,  data: 10, spk: 60 },
+    meeting:    { ar: 'اجتماعات',    lux: 500, socket: 12, detCov: 80,  cam: 60,  data: 8,  spk: 60 },
+    corridor:   { ar: 'طرقة',        lux: 100, socket: 30, detCov: 80,  cam: 100, data: 0,  spk: 60 },
+    store:      { ar: 'مخزن',        lux: 150, socket: 30, detCov: 80,  cam: 100, data: 0,  spk: 80 },
+    production: { ar: 'إنتاج',       lux: 300, socket: 15, detCov: 80,  cam: 120, data: 20, spk: 80 },
+    electrical: { ar: 'كهرباء',      lux: 300, socket: 20, detCov: 40,  cam: 50,  data: 2,  spk: 40 },
+    kitchen:    { ar: 'مطبخ',        lux: 300, socket: 8,  detCov: 40,  cam: 50,  data: 2,  spk: 40 },
+    wc:         { ar: 'حمام',        lux: 200, socket: 20, detCov: 0,   cam: 0,   data: 0,  spk: 20 },
+    garage:     { ar: 'جراج',        lux: 150, socket: 30, detCov: 80,  cam: 150, data: 0,  spk: 80 },
+    server:     { ar: 'سيرفر',       lux: 500, socket: 15, detCov: 30,  cam: 40,  data: 8,  spk: 30 }
+  };
+  function actOf(name) {
+    var s = String(name || '').toLowerCase();
+    if (/مطبخ|kitchen/.test(s)) return 'kitchen';
+    if (/حمام|دورة|wc|toilet|bath/.test(s)) return 'wc';
+    if (/ممر|طرقة|corridor|hall/.test(s)) return 'corridor';
+    if (/مخزن|store|warehouse/.test(s)) return 'store';
+    if (/سيرفر|server|data/.test(s)) return 'server';
+    if (/كهرب|electrical|panel/.test(s)) return 'electrical';
+    if (/إنتاج|ورشة|production|workshop/.test(s)) return 'production';
+    if (/جراج|garage|parking/.test(s)) return 'garage';
+    if (/اجتماع|meeting|conference/.test(s)) return 'meeting';
+    return 'office';
+  }
+
+  /* يرتّب الغرف في شبكة على الورق (مم) */
+  function placeRooms(rooms) {
+    var out = [], x = 0, y = 0, rowH = 0, maxW = 30000;
+    rooms.forEach(function (r) {
+      var L = Math.round((r.L || Math.sqrt(r.area || 20)) * 1000);
+      var W = Math.round((r.W || Math.sqrt(r.area || 20)) * 1000);
+      if (x + L > maxW && x > 0) { x = 0; y += rowH + 2000; rowH = 0; }
+      out.push({ name: r.name || 'غرفة', L: L, W: W, x: x, y: y, act: actOf(r.name) });
+      x += L + 2000;
+      rowH = Math.max(rowH, W);
+    });
+    return out;
+  }
+
+  function lispSystems(rooms, opts) {
+    opts = opts || {};
+    var P = placeRooms(rooms || []);
+    var s = [];
+    var proj = opts.project || '';
+    s.push(';; ==========================================================');
+    s.push(';; SLD Studio — سكربتات الأنظمة (شوب دروينج)');
+    s.push(';; المشروع: ' + String(proj).replace(/[^\w\u0600-\u06FF \-_.]/g, ''));
+    s.push(';; التشغيل: APPLOAD ثم الأمر المطلوب:');
+    s.push(';;   SLD-LIGHT  SLD-SOCKETS  SLD-FIRE  SLD-CCTV  SLD-DATA  SLD-HVAC  SLD-ALL');
+    s.push(';;   SLD-SHOP-LIGHT  SLD-SHOP-SOCKETS  (شوب دروينج + جدول + بلوك عنوان)');
+    s.push(';; الطبقات: E-LIGHT E-SOCKET E-FIRE E-CCTV E-DATA M-HVAC TAGS TEXT');
+    s.push(';; ==========================================================');
+    s.push('(defun sld:lay (n) (if (not (tblsearch "LAYER" n)) (command "_.-LAYER" "_M" n "")))');
+    s.push('(defun sld:prep () (setvar "OSMODE" 0) (setvar "CMDECHO" 0)');
+    ['E-LIGHT', 'E-SOCKET', 'E-FIRE', 'E-CCTV', 'E-DATA', 'M-HVAC', 'TAGS', 'TEXT'].forEach(function (l) {
+      s.push('  (sld:lay "' + l + '")');
+    });
+    s.push(')');
+    s.push('(defun sld:box (x y w h lay / p1 p2) (setvar "CLAYER" lay) (setq p1 (list x y) p2 (list (+ x w) (+ y h))) (command "_.RECTANG" p1 p2))');
+    s.push('(defun sld:circ (x y r lay) (setvar "CLAYER" lay) (command "_.CIRCLE" (list x y) r))');
+    s.push('(defun sld:txt (x y h lay t) (setvar "CLAYER" lay) (command "_.TEXT" (list x y) h 0 t))');
+    s.push('(defun sld:room (r / x y w h) (setq x (car r) y (cadr r) w (caddr r) h (cadddr r)) (sld:box x y w h "TEXT") (sld:txt (+ x 200) (+ y h 300) 250 "TAGS" (nth 4 r)))');
+
+    /* توليد جسم دالة نظام */
+    function emit(cmdName, layer, bodyLines, header) {
+      s.push('');
+      s.push(';; ---- ' + header + ' ----');
+      s.push('(defun c:' + cmdName + ' ( / )');
+      s.push('  (sld:prep)');
+      s.push('  ;; الغرف');
+      P.forEach(function (r) {
+        s.push('  (sld:room (list ' + r.x + ' ' + r.y + ' ' + r.L + ' ' + r.W + ' "' + r.name.replace(/"/g, '') + '"))');
+      });
+      bodyLines.forEach(function (l) { s.push('  ' + l); });
+      s.push('  (princ "\\n' + cmdName + ' تم.")');
+      s.push('  (princ))');
+    }
+
+    var lightBody = [], socketBody = [], fireBody = [], cctvBody = [], dataBody = [], hvacBody = [];
+    P.forEach(function (r) {
+      var A = (r.L / 1000) * (r.W / 1000);
+      var a = ACTS[r.act] || ACTS.office;
+      /* إنارة: عدد = A×lux ÷ (3600×0.6×0.8) ثم شبكة */
+      var N = Math.max(1, Math.ceil(A * a.lux / (3600 * 0.6 * 0.8)));
+      var cols = Math.max(1, Math.round(Math.sqrt(N * r.L / Math.max(1, r.W))));
+      var rowsN = Math.max(1, Math.ceil(N / cols));
+      var sx = r.L / (cols + 1), sy = r.W / (rowsN + 1);
+      for (var i = 1; i <= cols; i++) {
+        for (var j = 1; j <= rowsN; j++) {
+          lightBody.push('(sld:circ ' + Math.round(r.x + i * sx) + ' ' + Math.round(r.y + j * sy) + ' 300 "E-LIGHT")');
+        }
+      }
+      lightBody.push('(sld:txt ' + Math.round(r.x + 200) + ' ' + Math.round(r.y + r.W - 500) + ' 200 "TAGS" "' + ('L ' + N + ' pcs · ' + a.lux + ' lux · sp ' + Math.round(sx / 10) / 100 + 'm') + '")');
+      /* برايز: على الحوائط كل s متر */
+      var nSock = Math.max(4, Math.round(A / a.socket));
+      var perWall = Math.max(1, Math.ceil(nSock / 2));
+      var stepS = r.L / perWall;
+      for (var k = 1; k <= perWall; k++) {
+        socketBody.push('(sld:box ' + Math.round(r.x + k * stepS - 100) + ' ' + Math.round(r.y) + ' 200 200 "E-SOCKET")');
+        socketBody.push('(sld:box ' + Math.round(r.x + k * stepS - 100) + ' ' + Math.round(r.y + r.W - 200) + ' 200 200 "E-SOCKET")');
+      }
+      socketBody.push('(sld:txt ' + Math.round(r.x + 200) + ' ' + Math.round(r.y + r.W - 500) + ' 200 "TAGS" "' + ('S ' + nSock + ' pcs · h=300mm · sp ' + Math.round(stepS / 10) / 100 + 'm') + '")');
+      /* إنذار: كواشف على شبكة تغطية */
+      if (a.detCov > 0) {
+        var nDet = Math.max(1, Math.ceil(A / a.detCov));
+        var dcols = Math.max(1, Math.round(Math.sqrt(nDet * r.L / Math.max(1, r.W))));
+        var drows = Math.max(1, Math.ceil(nDet / dcols));
+        var dx = r.L / (dcols + 1), dy = r.W / (drows + 1);
+        var prev = null;
+        for (var p = 1; p <= dcols; p++) {
+          for (var q = 1; q <= drows; q++) {
+            var px = Math.round(r.x + p * dx), py = Math.round(r.y + q * dy);
+            fireBody.push('(sld:circ ' + px + ' ' + py + ' 150 "E-FIRE")');
+            if (prev) fireBody.push('(setvar "CLAYER" "E-FIRE") (command "_.LINE" (list ' + prev[0] + ' ' + prev[1] + ') (list ' + px + ' ' + py + ') "")');
+            prev = [px, py];
+          }
+        }
+        fireBody.push('(sld:txt ' + Math.round(r.x + 200) + ' ' + Math.round(r.y + r.W - 500) + ' 200 "TAGS" "' + ('D ' + nDet + ' pcs · cov ' + a.detCov + ' m2 · sp ' + Math.round(dx / 10) / 100 + 'm') + '")');
+      }
+      /* كاميرات: الزوايا */
+      if (a.cam > 0) {
+        var nCam = Math.max(1, Math.ceil(A / a.cam));
+        var pts = [[r.x + 500, r.y + 500], [r.x + r.L - 500, r.y + 500], [r.x + 500, r.y + r.W - 500], [r.x + r.L - 500, r.y + r.W - 500]];
+        for (var c = 0; c < Math.min(nCam, 4); c++) {
+          cctvBody.push('(sld:box ' + Math.round(pts[c][0] - 200) + ' ' + Math.round(pts[c][1] - 200) + ' 400 400 "E-CCTV")');
+          cctvBody.push('(sld:circ ' + Math.round(pts[c][0]) + ' ' + Math.round(pts[c][1]) + ' 120 "E-CCTV")');
+        }
+        cctvBody.push('(sld:txt ' + Math.round(r.x + 200) + ' ' + Math.round(r.y + r.W - 500) + ' 200 "TAGS" "' + ('C ' + nCam + ' pcs · h=2500-3000mm') + '")');
+      }
+      /* داتا */
+      if (a.data > 0) {
+        var nData = Math.max(1, Math.ceil(A / a.data));
+        var dstep = r.W / (nData + 1);
+        for (var d = 1; d <= nData; d++) {
+          dataBody.push('(sld:box ' + Math.round(r.x + 150) + ' ' + Math.round(r.y + d * dstep - 100) + ' 200 200 "E-DATA")');
+        }
+        dataBody.push('(sld:txt ' + Math.round(r.x + 200) + ' ' + Math.round(r.y + r.W - 500) + ' 200 "TAGS" "' + ('N ' + nData + ' pts') + '")');
+      }
+      /* تكييف: ديفيوزر على شبكة */
+      var nAir = Math.max(1, Math.ceil(A / 25));
+      var acols = Math.max(1, Math.round(Math.sqrt(nAir * r.L / Math.max(1, r.W))));
+      var arows = Math.max(1, Math.ceil(nAir / acols));
+      var ax = r.L / (acols + 1), ay = r.W / (arows + 1);
+      for (var m = 1; m <= acols; m++) {
+        for (var z = 1; z <= arows; z++) {
+          hvacBody.push('(sld:box ' + Math.round(r.x + m * ax - 300) + ' ' + Math.round(r.y + z * ay - 300) + ' 600 600 "M-HVAC")');
+        }
+      }
+      hvacBody.push('(sld:txt ' + Math.round(r.x + 200) + ' ' + Math.round(r.y + r.W - 500) + ' 200 "TAGS" "' + ('AC ' + nAir + ' diff · 25 m2 each') + '")');
+    });
+
+    emit('SLD-LIGHT', 'E-LIGHT', lightBody, 'إنارة: توزيع الوحدات بمسافات وارتفاع');
+    emit('SLD-SOCKETS', 'E-SOCKET', socketBody, 'برايز: التوزيع والمسافات والارتفاع');
+    emit('SLD-FIRE', 'E-FIRE', fireBody, 'إنذار: كواشف ومسار اللوب');
+    emit('SLD-CCTV', 'E-CCTV', cctvBody, 'كاميرات: المواقع والارتفاع');
+    emit('SLD-DATA', 'E-DATA', dataBody, 'داتا: النقاط');
+    emit('SLD-HVAC', 'M-HVAC', hvacBody, 'تكييف: الديفيوزرات');
+
+    /* شوب دروينج: مسقط + جدول + بلوك عنوان */
+    function shop(cmd, title, layer) {
+      s.push('');
+      s.push(';; ---- ' + title + ' (شوب دروينج) ----');
+      s.push('(defun c:' + cmd + ' ( / )');
+      s.push('  (sld:prep)');
+      s.push('  (c:' + (cmd === 'SLD-SHOP-LIGHT' ? 'SLD-LIGHT' : 'SLD-SOCKETS') + ')');
+      s.push('  (sld:box 0 -4000 29700 2970 "TEXT")');
+      s.push('  (sld:txt 400 -1600 400 "TAGS" "' + title + '")');
+      s.push('  (sld:txt 400 -2600 250 "TEXT" "Project: ' + String(proj).replace(/"/g, '') + ' · Scale 1:100 · ' + new Date().toISOString().slice(0, 10) + '")');
+      s.push('  (princ "\\n' + cmd + ' تم.")');
+      s.push('  (princ))');
+    }
+    shop('SLD-SHOP-LIGHT', 'Shop drawing — Lighting layout', 'E-LIGHT');
+    shop('SLD-SHOP-SOCKETS', 'Shop drawing — Socket layout', 'E-SOCKET');
+
+    s.push('');
+    s.push(';; ---- SLD-ALL: كل الأنظمة ----');
+    s.push('(defun c:SLD-ALL ( / )');
+    ['SLD-LIGHT', 'SLD-SOCKETS', 'SLD-FIRE', 'SLD-CCTV', 'SLD-DATA', 'SLD-HVAC'].forEach(function (c) {
+      s.push('  (c:' + c + ')');
+    });
+    s.push('  (princ "\\nكل الأنظمة تم رسمها.")');
+    s.push('  (princ))');
+    s.push('');
+    s.push('(princ "\\nSLD Studio LISP loaded: SLD-LIGHT / SLD-SOCKETS / SLD-FIRE / SLD-CCTV / SLD-DATA / SLD-HVAC / SLD-ALL / SLD-SHOP-*")');
+    s.push('(princ)');
+    return { text: s.join('\n'), rooms: P.length };
+  }
+
+  root.SLD_ACAD = { dxfFromStudio: dxfFromStudio, lispFromStudio: lispFromStudio, lispRoomExport: lispRoomExport, lispSystems: lispSystems, actOf: actOf };
 })(typeof window !== 'undefined' ? window : this);
 
 /* مولّد ملفات Excel حقيقية (.xlsx) من غير أي مكتبة خارجية:
