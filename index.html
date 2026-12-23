@@ -5,7 +5,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="build" content="12231444">
+<meta name="build" content="12231820">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b2c47">
 <meta name="description" content="أداة MEP: حساب الأحمال والكابلات والقواطع، رسم Single Line Diagram، ميكانيكا (تكييف/سباكة/حريق)، أنظمة ضعيفة، وحصر وكميات.">
@@ -273,6 +273,7 @@ table.res td.num { font-variant-numeric: tabular-nums; }
 .pill { border-radius: 999px; padding: 1px 7px; font-size: 10px; }
 .pill.ok { background: #d1fae5; color: #065f46; }
 .pill.bad { background: #fee2e2; color: #991b1b; }
+.pill.est { background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; }
 .sub { color: var(--muted); font-size: 10px; }
 
 /* ---------- diagram ---------- */
@@ -2592,7 +2593,12 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
       '<div class="qres-row"><span>' + tt('المولد المقترح (+15%)', 'Generator (+15%)') + '</span><b><span class="ltr">' + Math.ceil(gen) + ' kVA</span></b></div>' +
       (roomsTr > 0 ? '<div class="sub">' + tt('التكييف محسوب من حساب الحمل الحراري: ', 'HVAC taken from cooling load: ') + '<span class="ltr">' + roomsTr.toFixed(1) + ' TR</span> ÷ COP 3.0</div>' : '') +
       '</div></div></div>' +
+      '<div id="sizingHost"></div>' +
       '<p class="disclaimer">' + tt('تقدير مبدئي للتخطيط: معاملات الطلب والتنوع قيم ممارسة معتمدة على NEC 220؛ التصميم النهائي بلوحة أحمال مفصّلة لكل دائرة.', 'Preliminary estimate: demand and diversity factors follow NEC 220 practice; final design needs a circuit-by-circuit load schedule.') + '</p>';
+
+    /* حاسبة المحول/المولد من المساحة + النشاط (وحدة مستقلة) */
+    var szHost = host.querySelector('#sizingHost');
+    if (szHost && window.SLD_SIZING) window.SLD_SIZING.render(szHost, state, lang, H);
 
     function bind(id, fn) {
       var el = host.querySelector('#' + id);
@@ -2656,6 +2662,293 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
   }
 
   root.SLD_DEMAND = { defaults: defaults, compute: compute, SYS: SYS, DF: DF, render: render };
+})(typeof window !== 'undefined' ? window : this);
+
+/* حاسبة المحول/المولد من المساحة + النشاط، وشيت اللوحة الكهربية Excel بمعادلات.
+   كل كثافات الأحمال هنا «افتراض تخطيطي» (planning assumption) — مش جدول وطني. */
+(function (root) {
+  /* VA/م² لكل نشاط + معامل الطلب. المصدر: نطاقات الممارسة الهندسية (IEEE 141 / كتالوجات)،
+     والتصميم النهائي لازم ياخد الأحمال الفعلية من لوحة الأحمال. */
+  var ACT = {
+    office:   { ar: 'مكتب',          en: 'Office',        va: 60,  df: 0.8 },
+    meeting:  { ar: 'اجتماعات',      en: 'Meeting',       va: 50,  df: 0.8 },
+    corridor: { ar: 'طرقة',          en: 'Corridor',      va: 20,  df: 1.0 },
+    store:    { ar: 'مخزن',          en: 'Storage',       va: 15,  df: 0.7 },
+    kitchen:  { ar: 'مطبخ',          en: 'Kitchen',       va: 90,  df: 0.8 },
+    bath:     { ar: 'حمام',          en: 'Bathroom',      va: 25,  df: 0.8 },
+    server:   { ar: 'سيرفر',         en: 'Server room',   va: 300, df: 1.0 },
+    elec:     { ar: 'كهربا',         en: 'Electrical',    va: 40,  df: 0.9 },
+    prod:     { ar: 'إنتاج',         en: 'Production',    va: 120, df: 0.8 },
+    garage:   { ar: 'جراج',          en: 'Garage',        va: 15,  df: 0.7 },
+    other:    { ar: 'غير محدد',      en: 'Other',         va: 40,  df: 0.8 }
+  };
+
+  var TR_STD = [25, 50, 63, 100, 160, 250, 400, 630, 800, 1000, 1250, 1600, 2000];
+  var GEN_STD = [20, 30, 45, 60, 80, 100, 125, 150, 200, 250, 300, 400, 500, 630, 800, 1000];
+  var MARGIN = 0.25;      /* هامش المحول 25% */
+  var GEN_DERATE = 0.8;   /* المولد بيتحمل 80% من الـkVA الاسمي مع محركات */
+  var GEN_MARGIN = 0.15;
+
+  var UNAV = 'الجدول الأصلي غير متاح — راجع الطبعة الوطنية';
+
+  function nextStd(list, v) {
+    for (var i = 0; i < list.length; i++) if (list[i] >= v - 1e-9) return list[i];
+    return list[list.length - 1];
+  }
+
+  function guessAct(name) {
+    var s = String(name || '');
+    if (/مكتب|office|إدار|admin/i.test(s)) return 'office';
+    if (/اجتماع|meeting|قاعة|conference/i.test(s)) return 'meeting';
+    if (/طرقة|كوريدور|corridor|مدخل|lobby/i.test(s)) return 'corridor';
+    if (/مخزن|store|storage|مستودع/i.test(s)) return 'store';
+    if (/مطبخ|kitchen|كانتين/i.test(s)) return 'kitchen';
+    if (/حمام|bath|wc|دورة مياه/i.test(s)) return 'bath';
+    if (/سيرفر|server|IT|داتا سنتر/i.test(s)) return 'server';
+    if (/كهربا|electrical|لوحة|panel/i.test(s)) return 'elec';
+    if (/إنتاج|production|مصنع|workshop|ورشة/i.test(s)) return 'prod';
+    if (/جراج|garage|باركنج|parking/i.test(s)) return 'garage';
+    return 'other';
+  }
+
+  function roomsOf(state) {
+    var r = (state.mech && state.mech.rooms) || [];
+    return r.map(function (x) {
+      var A = parseFloat(x.area);
+      if (!isFinite(A) || A <= 0) A = (parseFloat(x.L) || 0) * (parseFloat(x.W) || 0);
+      return { name: x.name || '—', act: x.act || guessAct(x.name), area: A || 0 };
+    }).filter(function (x) { return x.area > 0; });
+  }
+
+  function compute(state, opt) {
+    opt = opt || {};
+    var rooms = roomsOf(state);
+    var keys = Object.keys(ACT);
+    var rows = keys.map(function (k) {
+      var area = 0, n = 0;
+      rooms.forEach(function (r) { if (r.act === k) { area += r.area; n++; } });
+      var va = opt.va && opt.va[k] != null ? opt.va[k] : ACT[k].va;
+      var df = opt.df && opt.df[k] != null ? opt.df[k] : ACT[k].df;
+      var conn = area * va / 1000;          /* kVA متصل */
+      return { key: k, ar: ACT[k].ar, en: ACT[k].en, rooms: n, area: area, va: va, df: df, conn: conn, dem: conn * df };
+    }).filter(function (r) { return r.area > 0; });
+
+    var connTot = 0, demTot = 0, areaTot = 0;
+    rows.forEach(function (r) { connTot += r.conn; demTot += r.dem; areaTot += r.area; });
+    var manual = parseFloat(opt.manualKva) || 0;
+    var kvaNeed = manual > 0 ? manual : demTot * (1 + MARGIN);
+    var trKva = nextStd(TR_STD, kvaNeed);
+    var genNeed = kvaNeed * (1 + GEN_MARGIN) / GEN_DERATE;
+    var genKva = nextStd(GEN_STD, genNeed);
+    var v = opt.voltage || 400;
+    var pf = opt.pf || 0.85;
+    var ib = kvaNeed * 1000 / (Math.sqrt(3) * v);
+    var brk = null, cable = null, vdPct = null, code = null;
+    if (root.SLD_CALC && root.SLD_CALC.byId) {
+      code = root.SLD_CALC.byId(opt.code || 'iec');
+      if (code) {
+        try {
+          var res = root.SLD_CALC.design({
+            code: code, ib: ib, phases: 3, pf: pf, lengthM: opt.lengthM || 30,
+            insulation: 'xlpe', method: 'C', tempC: 40, groupCount: 1,
+            groupArr: code.groupArrangements ? code.groupArrangements[0] : null,
+            voltage: v, vdLimitPct: 5
+          });
+          brk = res.breaker; cable = res.size; vdPct = res.vdPct;
+        } catch (e) { /* ignore */ }
+      }
+    }
+    return { rows: rows, connTot: connTot, demTot: demTot, areaTot: areaTot, kvaNeed: kvaNeed, trKva: trKva, genKva: genKva, ib: ib, brk: brk, cable: cable, vdPct: vdPct, manual: manual, code: code, v: v, pf: pf };
+  }
+
+  /* ---------- Excel بمعادلات ---------- */
+  function cableTable(code) {
+    /* جدول IEC 60364-5-52 (PVC/نحاس، طريقة C، 3 موصلات محملة، 30°م) من codes.js */
+    var sizes = (code && code.sizes) || [1.5, 2.5, 4, 6, 10, 16, 25, 35, 50, 70, 95, 120, 150, 185, 240, 300];
+    var iz = [], mv = [];
+    sizes.forEach(function (s) {
+      var a = 0;
+      try { a = root.SLD_CALC && root.SLD_CALC.ampacity ? (root.SLD_CALC.ampacity(code, s, 'pvc', 'C', 3) || 0) : 0; } catch (e) { a = 0; }
+      iz.push(a);
+      var r = 0;
+      try { r = root.SLD_CALC && root.SLD_CALC.resistance ? root.SLD_CALC.resistance(code, s, 'pvc') : 0; } catch (e) { r = 0; }
+      mv.push(Math.round(Math.sqrt(3) * r * 100) / 100);   /* mV/A/m = √3 × R(Ω/km) — مقاومة فقط بدون مفاعلة */
+    });
+    return { sizes: sizes, iz: iz, mv: mv };
+  }
+
+  function buildExcel(state, c, opt) {
+    if (!root.SLD_XLSX) return null;
+    var code = c.code || (root.SLD_CALC && root.SLD_CALC.byId ? root.SLD_CALC.byId('iec') : null);
+    var cab = cableTable(code);
+    var breakers = (code && code.breakers) || [6, 10, 16, 20, 25, 32, 40, 50, 63, 80, 100, 125, 160, 200, 250, 320, 400, 630, 800];
+
+    /* شيت الكابلات */
+    var cabRows = [['المقاس mm²', 'Iz (A) — PVC/C/3 محمّلة/30°م', 'mV/A/m', 'ملاحظة']];
+    cab.sizes.forEach(function (s, i) {
+      cabRows.push([s, cab.iz[i], cab.mv[i], i === 0 ? 'IEC 60364-5-52 جدول B.52.4 — تحقق من الطبعة الوطنية' : '']);
+    });
+
+    /* شيت القواطع */
+    var brkRows = [['المقاس A']];
+    breakers.forEach(function (b) { brkRows.push([b]); });
+
+    /* شيت المقاسات القياسية */
+    var stdRows = [['محول kVA', 'مولد kVA']];
+    for (var i = 0; i < Math.max(TR_STD.length, GEN_STD.length); i++) stdRows.push([TR_STD[i] || '', GEN_STD[i] || '']);
+
+    /* شيت حاسبة المحول */
+    var S = [['حاسبة المحول/المولد من المساحة + النشاط'],
+      ['كل كثافات الأحمال (VA/م²) ومعاملات الطلب افتراض تخطيطي — تتغير من الأحمال الفعلية. الهامش ' + Math.round(MARGIN * 100) + '%، وتحميل المولد ' + Math.round(GEN_DERATE * 100) + '%.'],
+      [],
+      ['النشاط', 'عدد الأوض', 'المساحة م²', 'VA/م²', 'معامل الطلب', 'المتصل kVA', 'الطلب kVA']];
+    var r0 = 5;
+    c.rows.forEach(function (r, i) {
+      var row = r0 + i;
+      S.push([r.ar, r.rooms, Math.round(r.area * 10) / 10, r.va, r.df,
+        { f: 'C' + row + '*D' + row + '/1000' },
+        { f: 'F' + row + '*E' + row }]);
+    });
+    var last = r0 + c.rows.length - 1;
+    var totRow = last + 1;
+    S.push(['الإجمالي', { f: 'SUM(B' + r0 + ':B' + last + ')' }, { f: 'SUM(C' + r0 + ':C' + last + ')' }, '', '',
+      { f: 'SUM(F' + r0 + ':F' + last + ')' }, { f: 'SUM(G' + r0 + ':G' + last + ')' }]);
+    var kRow = totRow + 2;
+    S.push([]);
+    S.push(['الطلب بعد الهامش (kVA)', { f: 'G' + totRow + '*(1+' + MARGIN + ')' }]);
+    S.push(['المحول القياسي (kVA)', { f: 'IFERROR(INDEX(\'مقاسات\'!A2:A' + (TR_STD.length + 1) + ',MATCH(B' + kRow + ',\'مقاسات\'!A2:A' + (TR_STD.length + 1) + ',1)+1),INDEX(\'مقاسات\'!A2:A' + (TR_STD.length + 1) + ',1))' }]);
+    S.push(['المولد المطلوب (kVA)', { f: 'B' + kRow + '*(1+' + GEN_MARGIN + ')/' + GEN_DERATE }]);
+    S.push(['المولد القياسي (kVA)', { f: 'IFERROR(INDEX(\'مقاسات\'!B2:B' + (GEN_STD.length + 1) + ',MATCH(B' + (kRow + 2) + ',\'مقاسات\'!B2:B' + (GEN_STD.length + 1) + ',1)+1),INDEX(\'مقاسات\'!B2:B' + (GEN_STD.length + 1) + ',1))' }]);
+    S.push(['التيار الكلي (A) 3 فاز', { f: 'B' + kRow + '*1000/(SQRT(3)*' + c.v + ')' }]);
+
+    /* شيت اللوحة — الجدول الكهربي بمعادلات */
+    var H = [['الجدول الكهربي — لوحة → دائرة → حمل → كابل → قاطع'],
+      ['املأ الأعمدة الصفراء فقط (الوصف، الفاز، الحمل W، معامل الطلب، PF، الجهد، الطول). الباقي معادلات.'],
+      [],
+      ['م', 'الدائرة', 'الوصف', 'الطور', 'الحمل W', 'معامل الطلب', 'الطلب W', 'PF', 'الجهد V', 'التيار A', 'الأوجه', 'القاطع A', 'الكابل mm²', 'Iz A', 'هبوط الجهد %', 'طول الدائرة م']];
+    var seeds = [
+      ['L1', 'إنارة', 'R', 800, 1.0, 0.9, 230, '1', 25],
+      ['L2', 'إنارة', 'S', 800, 1.0, 0.9, 230, '1', 25],
+      ['P1', 'برايز', 'T', 2000, 0.6, 0.85, 230, '1', 20],
+      ['P2', 'برايز', 'R', 2000, 0.6, 0.85, 230, '1', 20],
+      ['AC1', 'تكييف', 'R,S,T', 4500, 0.9, 0.85, 400, '3', 18],
+      ['AC2', 'تكييف', 'R,S,T', 4500, 0.9, 0.85, 400, '3', 18]
+    ];
+    var hr = 5;
+    for (var k = 0; k < 14; k++) {
+      var row = hr + k, seed = seeds[k] || ['', '', 'R', '', '', 0.85, 230, '1', 20];
+      var nn = row;
+      H.push([
+        k + 1,
+        seed[0], seed[1], seed[2],
+        seed[3], seed[4],
+        { f: 'IF(E' + nn + '="","",E' + nn + '*F' + nn + ')' },
+        seed[5], seed[6],
+        { f: 'IF(OR(E' + nn + '="",I' + nn + '=""),"",IF(K' + nn + '="3",G' + nn + '/(SQRT(3)*I' + nn + '*H' + nn + '),G' + nn + '/(I' + nn + '*H' + nn + ')))' },
+        seed[7],
+        { f: 'IF(J' + nn + '="","",IFERROR(INDEX(\'قواطع\'!A2:A' + (breakers.length + 1) + ',MATCH(J' + nn + ',\'قواطع\'!A2:A' + (breakers.length + 1) + ',1)+1),INDEX(\'قواطع\'!A2:A' + (breakers.length + 1) + ',1)))' },
+        { f: 'IF(L' + nn + '="","",IFERROR(INDEX(\'كابلات\'!A2:A' + (cab.sizes.length + 1) + ',MATCH(L' + nn + ',\'كابلات\'!B2:B' + (cab.sizes.length + 1) + ',1)+1),INDEX(\'كابلات\'!A2:A' + (cab.sizes.length + 1) + ',1)))' },
+        { f: 'IF(M' + nn + '="","",IFERROR(INDEX(\'كابلات\'!B2:B' + (cab.sizes.length + 1) + ',MATCH(M' + nn + ',\'كابلات\'!A2:A' + (cab.sizes.length + 1) + ',0)),""))' },
+        { f: 'IF(OR(M' + nn + '="",J' + nn + '=""),"",IFERROR(INDEX(\'كابلات\'!C2:C' + (cab.sizes.length + 1) + ',MATCH(M' + nn + ',\'كابلات\'!A2:A' + (cab.sizes.length + 1) + ',0))*J' + nn + '*P' + nn + '/1000/I' + nn + '*100,""))' },
+        seed[8]
+      ]);
+    }
+    var hTot = hr + 14;
+    H.push(['', '', 'الإجمالي', '', { f: 'SUM(E' + hr + ':E' + (hTot - 1) + ')' }, '', { f: 'SUM(G' + hr + ':G' + (hTot - 1) + ')' }, '', '', '', '', '', '', '', '', '']);
+    H.push(['', '', 'تيار اللوحة (A)', '', '', '', '', '', 400, { f: 'G' + hTot + '/(SQRT(3)*I' + (hTot + 1) + '*' + (c.pf || 0.85) + ')' }, '3', '', '', '', '', '']);
+
+    /* شيت المعادلات والمصادر */
+    var F = [['المعادلة', 'النص', 'المصدر / الحالة'],
+      ['الطلب W', 'الحمل W × معامل الطلب', 'معامل الطلب افتراض تخطيطي لكل دائرة'],
+      ['التيار 1 فاز', 'I = P ÷ (V × PF)', 'قانون أوم/PF'],
+      ['التيار 3 فاز', 'I = P ÷ (√3 × V × PF)', 'قانون أوم/PF'],
+      ['القاطع', 'أول مقاس قياسي ≥ التيار', 'قائمة القواطع القياسية (IEC 60898/60947)'],
+      ['الكابل', 'أول مقاس Iz ≥ القاطع', 'IEC 60364-5-52 جدول B.52.4 — تحقق من الطبعة الوطنية'],
+      ['هبوط الجهد', '(mV/A/m × I × L) ÷ 1000 ÷ V × 100', 'الحد الموصى به 5% للفرع و3% للتغذية (ممارسة)'],
+      ['المحول', 'الطلب kVA × (1 + ' + MARGIN + ')', 'هامش 25% — افتراض تخطيطي'],
+      ['المولد', 'الطلب kVA × (1 + ' + GEN_MARGIN + ') ÷ ' + GEN_DERATE, 'تحميل 80% مع محركات — افتراض تخطيطي'],
+      ['كثافات الأحمال', 'VA/م² لكل نشاط (شيت حاسبة المحول)', 'نطاقات ممارسة (IEEE 141) — مش جدول وطني'],
+      ['الرمز مبدئي', 'أي خانة معلّمة «مبدئي» لازم تتبدل ببيانات المشروع', UNAV]];
+
+    return root.SLD_XLSX.build([
+      { name: 'اللوحة', rows: H },
+      { name: 'حاسبة المحول', rows: S },
+      { name: 'كابلات', rows: cabRows },
+      { name: 'قواطع', rows: brkRows },
+      { name: 'مقاسات', rows: stdRows },
+      { name: 'المعادلات', rows: F }
+    ]);
+  }
+
+  function render(host, state, lang, H) {
+    var tt = H.tt, esc = H.esc;
+    if (!state.sizing) state.sizing = { va: {}, df: {}, manualKva: 0, pf: 0.85, lengthM: 30, voltage: 400, code: 'iec' };
+    var s = state.sizing;
+    var c = compute(state, { va: s.va, df: s.df, manualKva: s.manualKva, pf: s.pf, lengthM: s.lengthM, voltage: s.voltage, code: s.code });
+    var est = '<span class="pill est">' + tt('مبدئي', 'prelim') + '</span>';
+
+    var rowsHtml = c.rows.map(function (r) {
+      return '<tr><td>' + tt(r.ar, r.en) + '</td><td class="num ltr">' + r.rooms + '</td>' +
+        '<td class="num ltr">' + r.area.toFixed(1) + '</td>' +
+        '<td class="num"><input class="rin num" data-va="' + r.key + '" type="number" min="0" step="5" value="' + r.va + '"></td>' +
+        '<td class="num"><input class="rin num" data-df2="' + r.key + '" type="number" min="0" max="1" step="0.05" value="' + r.df + '"></td>' +
+        '<td class="num ltr">' + r.conn.toFixed(1) + '</td>' +
+        '<td class="num ltr"><b>' + r.dem.toFixed(1) + '</b></td></tr>';
+    }).join('') || '<tr><td colspan="7" class="sub">' + tt('مفيش أوض بمساحات — استورد DXF/CSV أو أدخل الأوض من «رسمة توزيع».', 'No rooms with areas - import DXF/CSV or enter rooms in the layout tab.') + '</td></tr>';
+
+    var empty = c.rows.length === 0;
+    var warn = (c.manual > 0) ? '' :
+      '<div class="qres-row"><span>' + tt('الطلب بعد هامش 25%', 'Demand + 25% margin') + ' ' + est + '</span><b><span class="ltr">' + c.kvaNeed.toFixed(1) + ' kVA</span></b></div>' +
+      '<div class="qres-row"><span>' + tt('المحول القياسي', 'Standard transformer') + '</span><b><span class="ltr">' + c.trKva + ' kVA</span></b></div>' +
+      '<div class="qres-row"><span>' + tt('المولد القياسي (تحميل 80%)', 'Standard generator (80% load)') + ' ' + est + '</span><b><span class="ltr">' + c.genKva + ' kVA</span></b></div>' +
+      '<div class="qres-row"><span>' + tt('التيار الكلي (3 فاز)', 'Total current (3-phase)') + '</span><b><span class="ltr">' + c.ib.toFixed(1) + ' A</span></b></div>' +
+      (c.brk ? '<div class="qres-row"><span>' + tt('القاطع الرئيسي', 'Main breaker') + '</span><b><span class="ltr">' + c.brk + ' A</span></b></div>' : '') +
+      (c.cable ? '<div class="qres-row"><span>' + tt('كابل المغذي', 'Main feeder') + '</span><b><span class="ltr">' + c.cable + ' mm²</span> · ' + (c.vdPct != null ? c.vdPct.toFixed(2) + ' %' : '') + '</b></div>' : '');
+
+    host.innerHTML =
+      '<div class="card"><div class="card-head"><h2>' + tt('حاسبة المحول/المولد من المساحة + النشاط', 'Transformer/generator from area + activity') + '</h2><div class="spacer"></div>' +
+      '<button class="btn" id="sz-xlsx" type="button">Excel ' + tt('بمعادلات', 'with formulas') + '</button></div>' +
+      '<div class="card-body"><div class="qgrid">' +
+      '<label class="f"><span>' + tt('معامل القدرة', 'Power factor') + '</span><input id="sz-pf" type="number" min="0.7" max="1" step="0.01" value="' + s.pf + '"></label>' +
+      '<label class="f"><span>' + tt('الجهد V', 'Voltage V') + '</span><input id="sz-v" type="number" min="220" step="10" value="' + s.voltage + '"></label>' +
+      '<label class="f"><span>' + tt('طول المغذي م', 'Feeder length m') + '</span><input id="sz-len" type="number" min="1" step="5" value="' + s.lengthM + '"></label>' +
+      '<label class="f"><span>' + tt('kVA يدوي (اختياري)', 'Manual kVA (optional)') + '</span><input id="sz-man" type="number" min="0" step="5" value="' + (s.manualKva || 0) + '"></label>' +
+      '</div><div class="tablewrap"><table class="res gtbl"><thead><tr><th>' + tt('النشاط', 'Activity') + '</th><th>' + tt('عدد الأوض', 'Rooms') + '</th><th>' + tt('المساحة م²', 'Area m²') + '</th><th>VA/م²</th><th>DF</th><th>' + tt('متصل kVA', 'Conn kVA') + '</th><th>' + tt('طلب kVA', 'Demand kVA') + '</th></tr></thead><tbody>' + rowsHtml +
+      (empty ? '' : '<tr><td><b>' + tt('الإجمالي', 'Total') + '</b></td><td class="num ltr">' + c.rows.reduce(function (a, r) { return a + r.rooms; }, 0) + '</td><td class="num ltr">' + c.areaTot.toFixed(1) + '</td><td></td><td></td><td class="num ltr">' + c.connTot.toFixed(1) + '</td><td class="num ltr"><b>' + c.demTot.toFixed(1) + '</b></td></tr>') +
+      '</tbody></table></div>' +
+      '<div class="qres" style="margin-top:10px">' + warn + '</div>' +
+      '<p class="sub">' + tt('VA/م² ومعاملات الطلب ', 'VA/m² and demand factors ') + est + tt(': نطاقات ممارسة (IEEE 141) مش جدول وطني — بدّلها بأحمال المشروع الفعلية. ', ': practice ranges (IEEE 141), not a national table - replace with actual project loads. ') +
+      tt('المعادلة: kVA = Σ(مساحة × VA/م² × DF) ÷ 1000 × (1 + 25%).', 'Formula: kVA = Σ(area × VA/m² × DF) ÷ 1000 × (1 + 25%).') + '</p>' +
+      '<p class="sub">' + tt('زر Excel بينزّل شيت حقيقي فيه 6 صفحات (اللوحة، حاسبة المحول، الكابلات، القواطع، المقاسات، المعادلات) وكل الخانات المحسوبة معادلات مش أرقام ثابتة.', 'The Excel button downloads a real 6-sheet workbook (panel, sizing, cables, breakers, standard sizes, formulas); computed cells are live formulas, not constants.') + '</p>' +
+      '</div></div>';
+
+    function bind(id, fn) {
+      var el = host.querySelector('#' + id);
+      if (el) el.addEventListener('change', function () { fn(this.value); H.save(); H.rerender(); });
+    }
+    bind('sz-pf', function (v) { s.pf = parseFloat(v) || 0.85; });
+    bind('sz-v', function (v) { s.voltage = parseFloat(v) || 400; });
+    bind('sz-len', function (v) { s.lengthM = parseFloat(v) || 30; });
+    bind('sz-man', function (v) { s.manualKva = parseFloat(v) || 0; });
+    host.querySelectorAll('[data-va]').forEach(function (el) {
+      el.addEventListener('change', function () { s.va[this.getAttribute('data-va')] = parseFloat(this.value) || 0; H.save(); H.rerender(); });
+    });
+    host.querySelectorAll('[data-df2]').forEach(function (el) {
+      el.addEventListener('change', function () { s.df[this.getAttribute('data-df2')] = Math.min(1, Math.max(0, parseFloat(this.value) || 0)); H.save(); H.rerender(); });
+    });
+    var xb = host.querySelector('#sz-xlsx');
+    if (xb) xb.addEventListener('click', function () {
+      var bytes = buildExcel(state, c, s);
+      if (!bytes) { H.toast && H.toast('Excel writer missing'); return; }
+      var blob = new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'panel-schedule.xlsx';
+      a.click();
+    });
+  }
+
+  root.SLD_SIZING = { ACT: ACT, compute: compute, render: render, buildExcel: buildExcel, TR_STD: TR_STD, GEN_STD: GEN_STD };
 })(typeof window !== 'undefined' ? window : this);
 
 /* لوحة رسم احترافية: A3 بمقياس 1:100 — حوائط بسماكة، فتحات أبواب، مقاسات، ليجند، شمال، بلوك عنوان */
@@ -6009,6 +6302,10 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
       out.push('<row r="' + (ri + 1) + '">');
       (r || []).forEach(function (cell, ci) {
         var ref = colName(ci) + (ri + 1);
+        if (cell && typeof cell === 'object' && cell.f) {
+          out.push('<c r="' + ref + '"><f>' + xmlEsc(String(cell.f).replace(/^=/, '')) + '</f></c>');
+          return;
+        }
         var isNum = typeof cell === 'number' && isFinite(cell);
         var v = isNum ? cell : (cell == null ? '' : String(cell));
         if (isNum) out.push('<c r="' + ref + '"><v>' + v + '</v></c>');
@@ -6045,7 +6342,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
     files.push({
       name: 'xl/workbook.xml', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
         '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
-        '<sheets>' + wbSheets + '</sheets></workbook>'
+        '<sheets>' + wbSheets + '</sheets><calcPr calcId="0" fullCalcOnLoad="1"/></workbook>'
     });
     var rels = sheets.map(function (s, i) {
       return '<Relationship Id="rId' + (i + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>';
