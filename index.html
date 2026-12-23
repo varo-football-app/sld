@@ -5,7 +5,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="build" content="12231316">
+<meta name="build" content="12231318">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b2c47">
 <meta name="description" content="أداة MEP: حساب الأحمال والكابلات والقواطع، رسم Single Line Diagram، ميكانيكا (تكييف/سباكة/حريق)، أنظمة ضعيفة، وحصر وكميات.">
@@ -2738,8 +2738,8 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
       if (p.x + p.r.L > maxX) maxX = p.x + p.r.L;
       if (p.y + p.r.W > maxY) maxY = p.y + p.r.W;
     });
-    var W = 1000, pad = 24, tbH = 96;
-    var scale = Math.min((W - pad * 2) / Math.max(1, maxX), 14);
+    var W = 1100, pad = 26, tbH = 96;
+    var scale = Math.min((W - pad * 2) / Math.max(1, maxX), 26);
     var Hh = maxY * scale + pad * 2 + tbH;
     var s = scale;
     var parts = [];
@@ -2750,8 +2750,9 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
       totals.cam += c.cam; totals.data += c.data; totals.A += c.A;
       var X = pad + p.x * s, Y = pad + p.y * s, RW = r.L * s, RH = r.W * s;
       parts.push('<rect x="' + X + '" y="' + Y + '" width="' + RW + '" height="' + RH + '" fill="#f4f8fb" stroke="#0b2c47" stroke-width="1.6"/>');
-      parts.push('<text x="' + (X + 6) + '" y="' + (Y + 15) + '" font-size="12" fill="#0b2c47" font-weight="600">' + esc(r.name || '—') + '</text>');
-      parts.push('<text x="' + (X + 6) + '" y="' + (Y + 29) + '" font-size="10" fill="#5b6b7a">' + (c.act.ar) + ' · ' + c.A.toFixed(1) + ' m²</text>');
+      var fs = Math.max(8, Math.min(13, RW / 9));
+      parts.push('<text x="' + (X + 4) + '" y="' + (Y + fs + 3) + '" font-size="' + fs + '" fill="#0b2c47" font-weight="600" direction="rtl">' + esc(r.name || '—') + '</text>');
+      if (RW > 90) parts.push('<text x="' + (X + 4) + '" y="' + (Y + fs * 2 + 6) + '" font-size="' + Math.max(7, fs - 2) + '" fill="#5b6b7a" direction="rtl">' + (c.act.ar) + ' · ' + c.A.toFixed(1) + ' m²</text>');
       // إنارة: شبكة
       if (opt.light && c.lights) {
         var nx = Math.max(1, Math.round(Math.sqrt(c.lights * r.L / r.W)));
@@ -2791,9 +2792,10 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
     var ty = pad + maxY * s + 16;
     parts.push('<rect x="' + pad + '" y="' + ty + '" width="' + (W - pad * 2) + '" height="' + (tbH - 24) + '" fill="none" stroke="#0b2c47" stroke-width="1.2"/>');
     var proj = (state.project && state.project.name) || 'مشروع';
-    parts.push('<text x="' + (W - pad - 10) + '" y="' + (ty + 24) + '" text-anchor="end" font-size="15" font-weight="700" fill="#0b2c47">' + esc(proj) + ' — رسمة توزيع توضيحية</text>');
-    parts.push('<text x="' + (W - pad - 10) + '" y="' + (ty + 44) + '" text-anchor="end" font-size="11" fill="#5b6b7a">' + totals.A.toFixed(1) + ' m² · ' + rooms.length + ' غرفة · مقياس تقريبي · توضيحية مش تنفيذية</text>');
-    parts.push('<text x="' + (W - pad - 10) + '" y="' + (ty + 62) + '" text-anchor="end" font-size="11" fill="#5b6b7a">إنارة ' + totals.lights + ' · برايز ' + totals.socks + ' · كواشف ' + totals.det + ' · كاميرات ' + totals.cam + ' · داتا ' + totals.data + '</text>');
+    var tx = W - pad - 14;
+    parts.push('<text x="' + tx + '" y="' + (ty + 26) + '" text-anchor="end" direction="rtl" font-size="15" font-weight="700" fill="#0b2c47">' + esc(proj) + ' — رسمة توزيع توضيحية</text>');
+    parts.push('<text x="' + tx + '" y="' + (ty + 46) + '" text-anchor="end" direction="rtl" font-size="11" fill="#5b6b7a">' + totals.A.toFixed(1) + ' م² · ' + rooms.length + ' غرفة · مقياس تقريبي · توضيحية مش تنفيذية</text>');
+    parts.push('<text x="' + tx + '" y="' + (ty + 64) + '" text-anchor="end" direction="rtl" font-size="11" fill="#5b6b7a">إنارة ' + totals.lights + ' · برايز ' + totals.socks + ' · كواشف ' + totals.det + ' · كاميرات ' + totals.cam + ' · داتا ' + totals.data + '</text>');
     var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + W + '" height="' + Hh + '" viewBox="0 0 ' + W + ' ' + Hh + '"><rect width="100%" height="100%" fill="#fff"/>' + parts.join('') + '</svg>';
     return { svg: svg, rooms: rooms.length, totals: totals, w: W, h: Hh };
   }
