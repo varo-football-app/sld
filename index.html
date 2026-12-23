@@ -5,7 +5,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="build" content="12231432">
+<meta name="build" content="12231434">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b2c47">
 <meta name="description" content="أداة MEP: حساب الأحمال والكابلات والقواطع، رسم Single Line Diagram، ميكانيكا (تكييف/سباكة/حريق)، أنظمة ضعيفة، وحصر وكميات.">
@@ -2890,7 +2890,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
         if (nLight < c.lights) { nx = Math.max(1, Math.round(nx * Math.sqrt(nLight / c.lights))); ny = Math.max(1, Math.ceil(nLight / nx)); }
         for (var i = 0; i < nx && k < nLight; i++) {
           for (var j = 0; j < ny && k < nLight; j++) {
-            P.push(sym('light', X + RW * (i + 0.5) / nx, planMode ? (Y + 11 + (RH - 16) * (j + 0.5) / ny) : (Y + 8 + Math.max(3, RH - 15) * (j + 0.5) / ny)));
+            P.push(sym('light', X + RW * (i + 0.5) / nx, planMode ? (Y + 11 + (RH - 16) * (j + 0.5) / ny) : (Y + 9.5 + Math.max(3, RH - 17) * (j + 0.5) / ny)));
             k++;
           }
         }
@@ -2904,7 +2904,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
         var dn = fit(c.det), dc = Math.max(1, Math.round(Math.sqrt(dn * r.L / r.W))), dr = Math.max(1, Math.ceil(dn / dc)), d = 0;
         for (var a1 = 0; a1 < dc && d < dn; a1++) {
           for (var b1 = 0; b1 < dr && d < dn; b1++) {
-            P.push(sym('det', X + RW * (a1 + 0.5) / dc, planMode ? (Y + 11 + (RH - 16) * (b1 + 0.5) / dr) : (Y + 8 + Math.max(3, RH - 15) * (b1 + 0.5) / dr)));
+            P.push(sym('det', X + RW * (a1 + 0.5) / dc, planMode ? (Y + 11 + (RH - 16) * (b1 + 0.5) / dr) : (Y + 9.5 + Math.max(3, RH - 17) * (b1 + 0.5) / dr)));
             d++;
           }
         }
@@ -2915,7 +2915,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
       }
       if (opt.light && c.lights) {
         var LPx = lightPlan(r, c.act);
-        LBL.push('<text x="' + (X + RW / 2) + '" y="' + (planMode ? (Y + 9.6) : (Y + 4.6)) + '" text-anchor="middle" font-size="2" font-weight="700" fill="#0b5c2e"' + halo + '>' + LPx.N + ' كشاف · ' + LPx.lux + ' lux · ' + n1(LPx.sx) + '×' + n1(LPx.sy) + ' م</text>');
+        LBL.push('<text x="' + (X + RW / 2) + '" y="' + (planMode ? (Y + 9.6) : (Y + 4.6)) + '" text-anchor="middle" font-size="2" font-weight="700" fill="#0b5c2e"' + halo + '>\u2067' + LPx.N + ' كشاف · ' + LPx.lux + ' lux · ' + n1(LPx.sx) + '×' + n1(LPx.sy) + ' م\u2069</text>');
       }
       if (crowded) P.push('<text x="' + (X + 1.5) + '" y="' + (Y + RH - 1.6) + '" text-anchor="start" font-size="2" fill="#8a5a00">×' + (c.lights + c.socks + c.det + c.data + c.cam) + '</text>');
       /* مقاسات الأوضة — بس لو الأوضة كبيرة كفاية على الورق */
