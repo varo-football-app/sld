@@ -5,7 +5,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="build" content="12231039">
+<meta name="build" content="12231042">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b2c47">
 <meta name="description" content="أداة MEP: حساب الأحمال والكابلات والقواطع، رسم Single Line Diagram، ميكانيكا (تكييف/سباكة/حريق)، أنظمة ضعيفة، وحصر وكميات.">
@@ -4054,6 +4054,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
     }).join('');
 
     host.innerHTML =
+      '<div id="dxfImportHost"></div>' +
       '<div class="card"><div class="card-head"><h2>التيار الخفيف بالغرف — كل غرفة لوحدها ثم دمج</h2></div><div class="card-body">' +
       '<p class="sub">قسّم المبنى لغرف (اسم + مساحة + نشاط). كل غرفة تتحسب لوحدها لكل نظام، وبعدين يتم الدمج على مستوى المبنى: الأجهزة، اللوبات، لوحة الإنذار، السويتشات، الـNVR والـPoE.</p>' +
       '<div class="tablewrap"><table class="res lr-table"><thead><tr>' +
@@ -4083,6 +4084,11 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
       '<div><b>مثال من الشاشة:</b> <span class="ltr" dir="ltr">' + r1(t.area) + ' m² total | devices ' + t.devices + ' / 126 = ' + t.loops + ' loops | cameras ' + t.cams + ' / 24 = ' + t.switches + ' switches | PoE ' + r1(t.poeW) + ' W</span></div></details>') +
       '<p class="disclaimer">الأرقام تخطيطية للتقدير؛ اللوب النهائي ومسافات الكواشف بتراجع مع كتالوج الجهاز والكود المعتمد للمشروع.</p>' +
       '</div></div>';
+
+    var ih = document.getElementById('dxfImportHost');
+    if (ih && root.SLD_DXFIMP) {
+      try { root.SLD_DXFIMP.render(ih, state, hooks); } catch (e) { ih.innerHTML = '<pre>ERR dxf ' + (e && e.message) + '</pre>'; }
+    }
 
     function persist() { lsSet('sldLcRooms', list); if (hooks && hooks.save) hooks.save(); }
 
@@ -4114,7 +4120,19 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
     });
   }
 
-  root.SLD_LCROOM = { render: render, calcRoom: calcRoom, totals: totals, ACT: ACT };
+  function addRooms(newRooms, hooks) {
+    var list = ls('sldLcRooms', null);
+    if (!list || !list.length) {
+      var src = (hooks && hooks.state && hooks.state.mech && hooks.state.mech.rooms) || [];
+      list = src.length ? src.map(function (x, i) { return { name: x.name || ('غرفة ' + (i + 1)), area: n(x.area, 20), act: 'office' }; }) : [];
+    }
+    newRooms.forEach(function (r) { list.push({ name: r.name, area: n(r.area, 0), act: r.act || 'office' }); });
+    lsSet('sldLcRooms', list);
+    if (hooks && hooks.rerender) hooks.rerender();
+    else if (hooks && hooks.save) hooks.save();
+  }
+
+  root.SLD_LCROOM = { render: render, calcRoom: calcRoom, totals: totals, ACT: ACT, addRooms: addRooms };
 })(typeof globalThis !== 'undefined' ? globalThis : this);
 
 /* التيار الخفيف: مخطط Riser/Loops + جدول كميات، مبني على غرف lcrooms.js */
@@ -4611,6 +4629,176 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
   }
 
   root.SLD_LCSYS = { render: render, SYS: SYS, C: C };
+})(typeof window !== 'undefined' ? window : this);
+
+/* استيراد الغرف من ملف أوتوكاد DXF: بوليلاين مغلق = غرفة، والنص جواه = اسمها،
+   والمساحة من الإحداثيات بعد اختيار وحدة الرسمة. الجدول قابل للتعديل قبل الإضافة. */
+(function (root) {
+  function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function r2(v) { return Math.round(v * 100) / 100; }
+
+  var U = { auto: 0, mm: 0.001, cm: 0.01, m: 1 };
+  var last = null;   /* نتيجة آخر قراءة */
+
+  function bbox(pts) {
+    var x0 = 1e18, y0 = 1e18, x1 = -1e18, y1 = -1e18;
+    pts.forEach(function (p) {
+      if (p[0] < x0) x0 = p[0];
+      if (p[0] > x1) x1 = p[0];
+      if (p[1] < y0) y0 = p[1];
+      if (p[1] > y1) y1 = p[1];
+    });
+    return { w: x1 - x0, h: y1 - y0 };
+  }
+
+  function analyse(text, unitKey) {
+    var D = root.SLD_DXF;
+    if (!D) return { error: 'موديول DXF مش محمّل' };
+    var parsed = D.parse(text);
+    var polys = parsed.polys || [];
+    var closed = polys.filter(function (p) { return p.closed; });
+    var open = polys.length - closed.length;
+    /* تقدير الوحدة لو auto: أكبر بُعد أكبر من 1000 يبقى mm */
+    var maxD = 0;
+    polys.forEach(function (p) { var b = bbox(p.pts); maxD = Math.max(maxD, b.w, b.h); });
+    var unit = unitKey === 'auto' ? (maxD > 500 ? 'mm' : 'm') : unitKey;
+    var k = U[unit] || 1;
+    var rooms = [];
+    closed.forEach(function (p) {
+      var pts = p.pts;
+      if (pts.length > 3) {
+        var f = pts[0], l = pts[pts.length - 1];
+        if (Math.sqrt(Math.pow(f[0] - l[0], 2) + Math.pow(f[1] - l[1], 2)) < 1e-9) pts = pts.slice(0, -1);
+      }
+      if (pts.length < 3) return;
+      var b = bbox(pts);
+      var area = D.polyArea(pts) * k * k;
+      if (!(area > 0.5)) return;
+      /* الاسم: أقرب نص داخل البوليلاين */
+      var cx = 0, cy = 0;
+      pts.forEach(function (q) { cx += q[0]; cy += q[1]; });
+      cx /= pts.length; cy /= pts.length;
+      var name = '', best = 1e9;
+      (parsed.texts || []).forEach(function (t) {
+        var inside = false;
+        for (var i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+          var xi = pts[i][0], yi = pts[i][1], xj = pts[j][0], yj = pts[j][1];
+          if (((yi > t.y) !== (yj > t.y)) && (t.x < (xj - xi) * (t.y - yi) / (yj - yi) + xi)) inside = !inside;
+        }
+        if (!inside) return;
+        var d = Math.sqrt(Math.pow(t.x - cx, 2) + Math.pow(t.y - cy, 2));
+        if (d < best && t.text) { best = d; name = t.text; }
+      });
+      rooms.push({
+        name: name || '',
+        L: r2(b.w * k),
+        W: r2(b.h * k),
+        area: r2(area),
+        layer: p.layer || '0',
+        on: true
+      });
+    });
+    rooms.sort(function (a, b) { return b.area - a.area; });
+    return { rooms: rooms, open: open, unit: unit, maxD: maxD, texts: (parsed.texts || []).length, layers: {} };
+  }
+
+  function render(host, state, hooks) {
+    if (!host) return;
+    host.innerHTML =
+      '<div class="card"><div class="card-head"><h2>استيراد من أوتوكاد — أبعاد الغرف</h2></div><div class="card-body">' +
+      '<p class="sub">ارفع ملف DXF (AutoCAD 2000 أو أحدث). البرنامج بياخد كل بوليلاين مغلق كغرفة، واسم الغرفة من النص اللي جواها، وبيحسب الأبعاد والمساحة من الإحداثيات. راجع الجدول وعدّل الاسم/المساحة وبعدين أضفهم لجدول الغرف.</p>' +
+      '<p class="sub"><b>ملف DWG؟</b> المتصفح مابيقراهوش. من أوتوكاد: Save As → AutoCAD DXF (*.dxf) وارفع الملف ده.</p>' +
+      '<div class="qgrid">' +
+      '<label class="f"><span>ملف DXF</span><input id="dxfFile" type="file" accept=".dxf,text/plain"></label>' +
+      '<label class="f"><span>وحدة الرسمة</span><select id="dxfUnit">' +
+      '<option value="auto">تلقائي (تقدير)</option><option value="mm">مم mm</option><option value="cm">سم cm</option><option value="m">متر m</option>' +
+      '</select></label>' +
+      '</div>' +
+      '<div id="dxfOut"></div>' +
+      '</div></div>';
+
+    var fileEl = document.getElementById('dxfFile');
+    var unitEl = document.getElementById('dxfUnit');
+    var out = document.getElementById('dxfOut');
+    if (!fileEl || !out) return;
+
+    function draw() {
+      if (!last || last.error) { out.innerHTML = last && last.error ? '<p class="sub">' + esc(last.error) + '</p>' : ''; return; }
+      var warn = [];
+      if (last.open > 0) warn.push('فيه ' + last.open + ' بوليلاين مفتوح (مش مغلق) — مش هيتقرأ كغرفة. اقفلهم في أوتوكاد بـ PEDIT → Close.');
+      if (!last.rooms.length) warn.push('مفيش بوليلاين مغلق بمساحة معقولة في الملف.');
+      var noName = last.rooms.filter(function (r) { return !r.name; }).length;
+      if (noName) warn.push(noName + ' غرفة من غير اسم — هتتسمى «غرفة N»، وتقدر تعدلها هنا.');
+      if (last.unit === 'auto') warn.push('الوحدة اتقدّرت تلقائيًا (' + last.unit + ') من أكبر بُعد في الرسمة = ' + r2(last.maxD) + ' — لو غلط اختار الوحدة الصح من فوق.');
+
+      out.innerHTML =
+        '<div class="qres" style="margin:8px 0">' +
+        '<div class="qres-row"><span>بوليلاين مغلق</span><b><span class="ltr">' + last.rooms.length + '</span></b></div>' +
+        '<div class="qres-row"><span>نصوص في الرسمة</span><b><span class="ltr">' + last.texts + '</span></b></div>' +
+        '<div class="qres-row"><span>الوحدة</span><b><span class="ltr">' + last.unit + '</span></b></div>' +
+        '</div>' +
+        (warn.length ? '<ul class="warnlist">' + warn.map(function (w) { return '<li>' + esc(w) + '</li>'; }).join('') + '</ul>' : '') +
+        (last.rooms.length ? '<div class="tablewrap"><table class="res"><thead><tr><th>✓</th><th>الاسم</th><th>الطول m</th><th>العرض m</th><th>المساحة m²</th><th>الطبقة</th></tr></thead><tbody>' +
+          last.rooms.map(function (r, i) {
+            return '<tr><td><input type="checkbox" class="dxf-on" data-i="' + i + '"' + (r.on ? ' checked' : '') + '></td>' +
+              '<td><input class="dxf-nm" data-i="' + i + '" value="' + esc(r.name || ('غرفة ' + (i + 1))) + '"></td>' +
+              '<td class="num"><span class="ltr">' + r.L + '</span></td>' +
+              '<td class="num"><span class="ltr">' + r.W + '</span></td>' +
+              '<td class="num"><input class="dxf-ar" data-i="' + i + '" type="number" step="0.1" min="0" value="' + r.area + '"></td>' +
+              '<td><span class="ltr">' + esc(r.layer) + '</span></td></tr>';
+          }).join('') + '</tbody></table></div>' +
+          '<div class="row-btns"><button class="btn primary" type="button" id="dxfAdd">أضف الغرف المختارة للجدول</button>' +
+          '<button class="btn" type="button" id="dxfClear">مسح</button></div>' : '');
+
+      Array.prototype.forEach.call(out.querySelectorAll('.dxf-on'), function (el) {
+        el.addEventListener('change', function () { last.rooms[+this.getAttribute('data-i')].on = this.checked; });
+      });
+      Array.prototype.forEach.call(out.querySelectorAll('.dxf-nm'), function (el) {
+        el.addEventListener('change', function () { last.rooms[+this.getAttribute('data-i')].name = this.value; });
+      });
+      Array.prototype.forEach.call(out.querySelectorAll('.dxf-ar'), function (el) {
+        el.addEventListener('change', function () {
+          var r = last.rooms[+this.getAttribute('data-i')];
+          var v = parseFloat(this.value);
+          if (isFinite(v) && v > 0) r.area = v;
+        });
+      });
+      var add = document.getElementById('dxfAdd');
+      if (add) add.addEventListener('click', function () {
+        var take = last.rooms.filter(function (r) { return r.on; }).map(function (r) {
+          return { name: r.name || 'غرفة', area: r.area, act: 'office' };
+        });
+        if (!take.length) return;
+        var LC = root.SLD_LCROOM;
+        if (LC && LC.addRooms) LC.addRooms(take, hooks);
+        else if (hooks && hooks.rerender) hooks.rerender();
+        last = null;
+        draw();
+      });
+      var cl = document.getElementById('dxfClear');
+      if (cl) cl.addEventListener('click', function () { last = null; draw(); });
+    }
+
+    function read() {
+      var f = fileEl.files && fileEl.files[0];
+      if (!f) return;
+      var fr = new FileReader();
+      fr.onload = function () {
+        try { last = analyse(String(fr.result || ''), unitEl.value); }
+        catch (e) { last = { error: 'الملف مش مقروء: ' + (e && e.message) }; }
+        draw();
+      };
+      fr.readAsText(f);
+    }
+    fileEl.addEventListener('change', read);
+    unitEl.addEventListener('change', function () {
+      var f = fileEl.files && fileEl.files[0];
+      if (f) read();
+    });
+    draw();
+  }
+
+  root.SLD_DXFIMP = { render: render, analyse: analyse };
 })(typeof window !== 'undefined' ? window : this);
 
 /* SLD Studio: كانفس غامق بشبكة، بلوكات لوحات بتاجات، باص بارات، مغذيات بليدچنز،
@@ -6611,7 +6799,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
   function renderLcRooms() {
     var h = document.getElementById('lcRoomsHost');
     if (!h || !window.SLD_LCROOM) return;
-    try { SLD_LCROOM.render(h, state, { save: save, rerender: renderAll, merge: false }); }
+    try { SLD_LCROOM.render(h, state, { save: save, rerender: renderAll, merge: false, state: state }); }
     catch (e) { h.innerHTML = '<pre>ERR ' + (e && e.message) + '</pre>'; }
   }
 
