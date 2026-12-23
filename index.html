@@ -5,7 +5,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="build" content="12231035">
+<meta name="build" content="12231037">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b2c47">
 <meta name="description" content="أداة MEP: حساب الأحمال والكابلات والقواطع، رسم Single Line Diagram، ميكانيكا (تكييف/سباكة/حريق)، أنظمة ضعيفة، وحصر وكميات.">
@@ -570,6 +570,12 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
 .studio-log .res td,.studio-log .res th{font-size:10px;padding:3px 4px}
 .studio-log .howto{color:#cfe3f5}
 @media(max-width:760px){.studio-body{flex-direction:column}.studio-tree{width:auto;flex:auto;max-height:none}.studio-canvas{max-height:380px}}
+.studio-body{direction:ltr}
+.studio-tree{direction:rtl;order:-1}
+.studio-ribbon{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 8px}
+.rib-chip{display:inline-flex;gap:6px;align-items:center;background:#122a41;border:1px solid #1d3b57;border-radius:999px;padding:3px 10px;font-size:10px;color:#9fd0ef}
+.rib-chip i{font-style:normal;color:#6f9ab8}
+.rib-chip b{color:#e6f4ff}
 </style>
 </head>
 <body>
@@ -4738,6 +4744,21 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
       '<button class="btn sm" type="button" id="stCsv">جدول المغذيات CSV</button>' +
       '<button class="btn sm" type="button" id="stFit">ملاءمة الشاشة</button>' +
       '</div></div>' +
+      '<div class="studio-ribbon">' +
+      (function () {
+        var st = (state && state.settings) || {};
+        var chips = [
+          ['الدولة/الكود', (st.code || 'IEC').toUpperCase()],
+          ['نوع الكابل', st.insulation || 'PVC'],
+          ['طريقة التركيب', st.method || 'conduit'],
+          ['الحرارة', (st.tempC || 30) + ' °C'],
+          ['الجهد', '400/230 V'],
+          ['هبوط الجهد', (st.vdTotal || 5) + ' %']
+        ];
+        return chips.map(function (c) {
+          return '<span class="rib-chip"><i>' + esc(c[0]) + '</i><b class="ltr">' + esc(String(c[1])) + '</b></span>';
+        }).join('');
+      })() + '</div>' +
       '<div class="studio-body">' +
       '<aside class="studio-tree">' +
       '<h4>الشجرة</h4>' +
