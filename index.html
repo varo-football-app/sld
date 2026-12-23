@@ -5,7 +5,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="build" content="12231022">
+<meta name="build" content="12231029">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b2c47">
 <meta name="description" content="أداة MEP: حساب الأحمال والكابلات والقواطع، رسم Single Line Diagram، ميكانيكا (تكييف/سباكة/حريق)، أنظمة ضعيفة، وحصر وكميات.">
@@ -586,6 +586,10 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
   <button type="button" data-tab="earthing" data-sec="elec"></button>
   <button type="button" data-tab="sld" data-sec="elec"></button>
   <button type="button" data-tab="lowc" data-sec="elec"></button>
+  <button type="button" data-tab="lcfa" data-sec="elec"></button>
+  <button type="button" data-tab="lccctv" data-sec="elec"></button>
+  <button type="button" data-tab="lcdata" data-sec="elec"></button>
+  <button type="button" data-tab="lcpa" data-sec="elec"></button>
   <button type="button" data-tab="demand" data-sec="elec"></button>
   <button type="button" data-tab="takeoff" data-sec="elec"></button>
   <button type="button" data-tab="boqE" data-sec="elec"></button>
@@ -647,6 +651,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
         <div class="hint" id="sldHint"></div>
       </div>
     </section>
+    <section id="view-lcsys" hidden><div id="lcSysHost"></div></section>
     <section id="view-lowc" hidden><div id="lcRoomsHost"></div><div id="lcRiserHost"></div><div id="lowcHost"></div></section>
   </section>
 
@@ -4028,7 +4033,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
       '<div class="row-btns"><button class="btn primary" type="button" id="lrAdd">أضف غرفة</button>' +
       '<button class="btn" type="button" id="lrCsv">صدّر جدول الغرف CSV</button></div>' +
 
-      '<h3 style="margin:14px 0 6px;font-size:13px">الدمج على مستوى المبنى</h3>' +
+      (hooks && hooks.merge === false ? '' : '<h3 style="margin:14px 0 6px;font-size:13px">الدمج على مستوى المبنى</h3>' +
       '<div class="qres">' +
       '<div class="qres-row"><span>إجمالي الكواشف</span><b><span class="ltr">' + t.det + '</span></b></div>' +
       '<div class="qres-row"><span>السراينات/الفلاشر</span><b><span class="ltr">' + t.sound + '</span></b></div>' +
@@ -4046,8 +4051,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
       '<details class="howto" open><summary>إزاي اتحسب؟</summary>' +
       '<div><b>المرجع:</b> NFPA 72 (كواشف/لوبات) · BS 5839 (إنذار) · تغطية الكاميرا حسب النشاط (ممارسة تصميم/كتالوجات) · IEEE 802.3af/at للـPoE</div>' +
       '<div><b>القاعدة:</b> كواشف = المساحة ÷ تغطية النشاط؛ سراين = المساحة ÷ 150 م²؛ لوب = 126 جهاز؛ لوحة = 4 لوبات؛ كاميرات = المساحة ÷ تغطية الكاميرا؛ سويتش = 24 منفذ؛ PoE = كاميرا × 8 W؛ NVR = 16 قناة</div>' +
-      '<div><b>مثال من الشاشة:</b> <span class="ltr" dir="ltr">' + r1(t.area) + ' m² total | devices ' + t.devices + ' / 126 = ' + t.loops + ' loops | cameras ' + t.cams + ' / 24 = ' + t.switches + ' switches | PoE ' + r1(t.poeW) + ' W</span></div></details>' +
-
+      '<div><b>مثال من الشاشة:</b> <span class="ltr" dir="ltr">' + r1(t.area) + ' m² total | devices ' + t.devices + ' / 126 = ' + t.loops + ' loops | cameras ' + t.cams + ' / 24 = ' + t.switches + ' switches | PoE ' + r1(t.poeW) + ' W</span></div></details>') +
       '<p class="disclaimer">الأرقام تخطيطية للتقدير؛ اللوب النهائي ومسافات الكواشف بتراجع مع كتالوج الجهاز والكود المعتمد للمشروع.</p>' +
       '</div></div>';
 
@@ -4253,6 +4257,331 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
   }
 
   root.SLD_LCRISER = { render: render, build: build, boq: boq };
+})(typeof window !== 'undefined' ? window : this);
+
+/* التيار الخفيف مقسوم نظام نظام: إنذار حريق / كاميرات / داتا / صوتيات وأكسس.
+   الغرف مصدر مشترك (lcrooms.js)، وكل نظام ليه حساباته وكمياته لوحده. */
+(function (root) {
+  function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function n(v, d) { var x = parseFloat(v); return isFinite(x) ? x : d; }
+  function r1(v) { return Math.round(v * 10) / 10; }
+  function ceil(v) { return Math.ceil(v - 1e-9); }
+  function ls(k, d) { try { var v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+
+  var SYS = {
+    fa: { ar: 'إنذار حريق', en: 'Fire alarm' },
+    cctv: { ar: 'كاميرات', en: 'CCTV' },
+    data: { ar: 'داتا/شبكة', en: 'Data' },
+    pa: { ar: 'صوتيات وأكسس', en: 'PA & Access' }
+  };
+
+  /* ثوابت كل نظام مع مرجعها */
+  var C = {
+    devPerLoop: { v: 126, src: 'NFPA 72 — أجهزة اللوب' },
+    loopsPerPanel: { v: 4, src: 'لوحة إنذار نموذجية 4 لوبات (كتالوج)' },
+    sounderPer: { v: 150, src: 'سبرينكلر/إنذار: سراين لكل 150 م² (BS 5839 ممارسة)' },
+    poePerCam: { v: 8, src: 'IEEE 802.3af — 8 W للكاميرا' },
+    ports: { v: 24, src: 'سويتش 24 منفذ' },
+    nvrCh: { v: 16, src: 'NVR 16 قناة' },
+    camCable: { v: 30, src: 'متوسط 30 م Cat6 لكل كاميرا' },
+    dataCable: { v: 30, src: 'متوسط 30 م Cat6 لكل نقطة' },
+    fireCable: { v: 15, src: 'متوسط 15 م كابل FR لكل جهاز' },
+    paCov: { v: 60, src: 'سماعة سقف لكل 60 م² (تقديري)' },
+    paW: { v: 6, src: '6 W للسماعة' },
+    paAmpMargin: { v: 1.25, src: 'هامش 25% على قدرة الأمبليفاير' },
+    accCable: { v: 25, src: '25 م لكل باب أكسس' }
+  };
+
+  function rooms() {
+    var LC = root.SLD_LCROOM;
+    if (!LC) return [];
+    var raw = ls('sldLcRooms', null);
+    if (raw && raw.length) return raw;
+    return [
+      { name: 'مكتب إداري', area: 40, act: 'office' },
+      { name: 'قاعة اجتماعات', area: 30, act: 'meeting' },
+      { name: 'صالة إنتاج', area: 200, act: 'production' },
+      { name: 'مخزن', area: 80, act: 'store' },
+      { name: 'غرفة كهرباء', area: 15, act: 'electrical' }
+    ];
+  }
+
+  function model() {
+    var LC = root.SLD_LCROOM;
+    var list = rooms();
+    var t = LC ? LC.totals(list) : { det: 0, sound: 0, cams: 0, data: 0, area: 0, devices: 0, loops: 1, panels: 1, switches: 0, poeW: 0, nvr: 0, dataSwitches: 0 };
+    return { list: list, t: t, LC: LC };
+  }
+
+  function table(head, rows) {
+    return '<div class="tablewrap"><table class="res"><thead><tr>' + head.map(function (h) { return '<th>' + esc(h) + '</th>'; }).join('') +
+      '</tr></thead><tbody>' + rows.map(function (r) {
+        return '<tr>' + r.map(function (c, i) {
+          return i === 0 ? '<td>' + esc(c) + '</td>' : '<td class="num"><span class="ltr">' + esc(c) + '</span></td>';
+        }).join('') + '</tr>';
+      }).join('') + '</tbody></table></div>';
+  }
+
+  function boqTable(rows) {
+    return '<div class="tablewrap"><table class="res"><thead><tr><th>البند</th><th>الوحدة</th><th>الكمية</th><th>إزاي اتحسب</th></tr></thead><tbody>' +
+      rows.map(function (r) {
+        return '<tr><td>' + esc(r[0]) + '</td><td><span class="ltr">' + esc(r[1]) + '</span></td>' +
+          '<td class="num"><span class="ltr">' + r[2] + '</span></td><td class="note">' + esc(r[3]) + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
+  }
+
+  function csvBtn(id, rows, name) {
+    return '<div class="row-btns"><button class="btn" type="button" id="' + id + '">صدّر كميات ' + esc(name) + ' CSV</button></div>';
+  }
+  function wireCsv(id, rows) {
+    var b = document.getElementById(id);
+    if (!b) return;
+    b.addEventListener('click', function () {
+      var out = [['Item', 'Unit', 'Qty', 'Basis']].concat(rows.map(function (r) { return [r[0], r[1], r[2], r[3]]; }));
+      var text = out.map(function (r) { return r.map(function (x) { return '"' + String(x).replace(/"/g, '""') + '"'; }).join(','); }).join('\r\n');
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob(['\ufeff' + text], { type: 'text/csv;charset=utf-8' }));
+      a.download = id + '.csv'; a.click();
+    });
+  }
+
+  function roomsNote(m) {
+    var A = 0; m.list.forEach(function (r) { A += n(r.area, 0); });
+    return '<p class="sub">الغرف المصدر: <span class="ltr">' + m.list.length + '</span> غرفة، <span class="ltr">' + r1(A) + ' m²</span>. ' +
+      'بتتعدل من تبويب «تيار منخفض» — كل الأنظمة بتقرأ من نفس الجدول.</p>';
+  }
+
+  /* ---------- إنذار حريق ---------- */
+  function fa(m) {
+    var t = m.t, C2 = C;
+    var rows = m.list.map(function (r) {
+      var c = m.LC.calcRoom(r);
+      return [r.name || 'غرفة', n(r.area, 0), c.det, c.sound, c.det + c.sound];
+    });
+    var fireCable = ceil(t.devices * C2.fireCable.v + t.loops * 30);
+    var boq = [
+      ['لوحة إنذار حريق معتمدة (FACP)', 'عدد', t.panels, t.loops + ' لوب ÷ ' + C2.loopsPerPanel.v + ' لوب/لوحة'],
+      ['كاشف دخان/حرارة', 'عدد', t.det, 'مساحة كل غرفة ÷ تغطية نشاطها'],
+      ['سراين/فلاشر', 'عدد', t.sound, 'المساحة ÷ ' + C2.sounderPer.v + ' م²'],
+      ['كابل إنذار مقاوم للحريق FR', 'م', fireCable, t.devices + ' جهاز × ' + C2.fireCable.v + ' م + ' + t.loops + ' لوب × 30 م'],
+      ['مواسير مرنة', 'م', ceil(t.devices * 8), t.devices + ' جهاز × 8 م']
+    ].filter(function (r) { return r[2] > 0; });
+
+    return '<div class="card"><div class="card-head"><h2>إنذار حريق — كواشف ولوبات ولوحات</h2></div><div class="card-body">' +
+      roomsNote(m) +
+      table(['الغرفة', 'المساحة m²', 'كواشف', 'سراين', 'أجهزة'], rows) +
+      '<h3 style="margin:12px 0 6px;font-size:13px">النتيجة</h3>' +
+      '<div class="qres">' +
+      '<div class="qres-row"><span>إجمالي الأجهزة</span><b><span class="ltr">' + t.devices + '</span></b></div>' +
+      '<div class="qres-row"><span>عدد اللوبات</span><b><span class="ltr">' + t.devices + ' ÷ ' + C2.devPerLoop.v + ' = ' + t.loops + '</span></b></div>' +
+      '<div class="qres-row"><span>لوحات الإنذار</span><b><span class="ltr">' + t.loops + ' ÷ ' + C2.loopsPerPanel.v + ' = ' + t.panels + '</span></b></div>' +
+      '</div>' +
+      '<details class="howto" open><summary>إزاي اتحسب؟</summary>' +
+      '<div><b>المرجع:</b> ' + C2.devPerLoop.src + ' · ' + C2.loopsPerPanel.src + ' · ' + C2.sounderPer.src + '</div>' +
+      '<div>كواشف الغرفة = مساحتها ÷ تغطية نشاطها · سراين = المساحة ÷ ' + C2.sounderPer.v + ' · لوب = ' + C2.devPerLoop.v + ' جهاز · لوحة = ' + C2.loopsPerPanel.v + ' لوبات</div>' +
+      '</details>' +
+      '<h3 style="margin:14px 0 6px;font-size:13px">مخطط اللوبات</h3><div class="svgwrap" id="faRiser"></div>' +
+      '<h3 style="margin:14px 0 6px;font-size:13px">كميات إنذار الحريق</h3>' + boqTable(boq) + csvBtn('faCsv', boq, 'إنذار الحريق') +
+      '<p class="disclaimer">التغطية واللوب النهائي بتراجع مع كتالوج الجهاز والكود المعتمد.</p>' +
+      '</div></div>';
+  }
+
+  /* ---------- كاميرات ---------- */
+  function cctv(m) {
+    var t = m.t, C2 = C;
+    var rows = m.list.map(function (r) {
+      var c = m.LC.calcRoom(r);
+      return [r.name || 'غرفة', n(r.area, 0), c.cams];
+    });
+    var cable = ceil(t.cams * C2.camCable.v);
+    var boq = [
+      ['كاميرا IP', 'عدد', t.cams, 'مساحة كل غرفة ÷ تغطية الكاميرا لنشاطها'],
+      ['سويتش PoE 24 منفذ', 'عدد', t.switches, t.cams + ' كاميرا ÷ ' + C2.ports.v],
+      ['NVR 16 قناة', 'عدد', t.nvr, t.cams + ' كاميرا ÷ ' + C2.nvrCh.v],
+      ['هارد ديسك مراقبة', 'عدد', t.nvr, 'قرص لكل NVR (السعة حسب أيام التسجيل)'],
+      ['كابل شبكة Cat6', 'م', cable, t.cams + ' كاميرا × ' + C2.camCable.v + ' م']
+    ].filter(function (r) { return r[2] > 0; });
+
+    return '<div class="card"><div class="card-head"><h2>كاميرات CCTV — تغطية وسويتشات وتسجيل</h2></div><div class="card-body">' +
+      roomsNote(m) +
+      table(['الغرفة', 'المساحة m²', 'كاميرات'], rows) +
+      '<h3 style="margin:12px 0 6px;font-size:13px">النتيجة</h3>' +
+      '<div class="qres">' +
+      '<div class="qres-row"><span>كاميرات</span><b><span class="ltr">' + t.cams + '</span></b></div>' +
+      '<div class="qres-row"><span>سويتشات PoE</span><b><span class="ltr">' + t.cams + ' ÷ ' + C2.ports.v + ' = ' + t.switches + '</span></b></div>' +
+      '<div class="qres-row"><span>حمل PoE</span><b><span class="ltr">' + t.cams + ' × ' + C2.poePerCam.v + ' W = ' + r1(t.poeW) + ' W</span></b></div>' +
+      '<div class="qres-row"><span>NVR</span><b><span class="ltr">' + t.cams + ' ÷ ' + C2.nvrCh.v + ' = ' + t.nvr + '</span></b></div>' +
+      '</div>' +
+      '<details class="howto" open><summary>إزاي اتحسب؟</summary>' +
+      '<div><b>المرجع:</b> ' + C2.poePerCam.src + ' · ' + C2.ports.src + ' · ' + C2.nvrCh.src + '</div>' +
+      '<div>كاميرات الغرفة = مساحتها ÷ تغطية الكاميرا لنشاطها · سويتش = كاميرات ÷ 24 · PoE = كاميرات × 8 W · NVR = كاميرات ÷ 16</div>' +
+      '</details>' +
+      '<h3 style="margin:14px 0 6px;font-size:13px">كميات الكاميرات</h3>' + boqTable(boq) + csvBtn('ccCsv', boq, 'الكاميرات') +
+      '</div></div>';
+  }
+
+  /* ---------- داتا ---------- */
+  function data(m) {
+    var t = m.t, C2 = C;
+    var rows = m.list.map(function (r) {
+      var c = m.LC.calcRoom(r);
+      return [r.name || 'غرفة', n(r.area, 0), c.data];
+    });
+    var cable = ceil(t.data * C2.dataCable.v);
+    var patch = Math.max(1, t.dataSwitches);
+    var boq = [
+      ['نقطة داتا', 'عدد', t.data, 'مساحة كل غرفة ÷ كثافة النشاط'],
+      ['سويتش داتا 24 منفذ', 'عدد', t.dataSwitches, t.data + ' نقطة ÷ ' + C2.ports.v],
+      ['باتش بانل 24 منفذ', 'عدد', patch, 'باتش لكل سويتش'],
+      ['كابل شبكة Cat6', 'م', cable, t.data + ' نقطة × ' + C2.dataCable.v + ' م'],
+      ['كابينة/راك 12U', 'عدد', Math.max(1, Math.ceil(t.dataSwitches / 4)), 'راك لكل 4 سويتشات'],
+      ['مواسير/تراي', 'م', ceil(cable * 0.35), 'كابل الداتا × 0.35']
+    ].filter(function (r) { return r[2] > 0; });
+
+    return '<div class="card"><div class="card-head"><h2>داتا/شبكة — نقاط وسويتشات وباتش</h2></div><div class="card-body">' +
+      roomsNote(m) +
+      table(['الغرفة', 'المساحة m²', 'نقاط داتا'], rows) +
+      '<h3 style="margin:12px 0 6px;font-size:13px">النتيجة</h3>' +
+      '<div class="qres">' +
+      '<div class="qres-row"><span>نقاط داتا</span><b><span class="ltr">' + t.data + '</span></b></div>' +
+      '<div class="qres-row"><span>سويتشات</span><b><span class="ltr">' + t.data + ' ÷ ' + C2.ports.v + ' = ' + t.dataSwitches + '</span></b></div>' +
+      '<div class="qres-row"><span>باتش بانل</span><b><span class="ltr">' + patch + '</span></b></div>' +
+      '</div>' +
+      '<details class="howto" open><summary>إزاي اتحسب؟</summary>' +
+      '<div><b>المرجع:</b> ' + C2.ports.src + ' · ANSI/TIA-568 لتوصيل Cat6</div>' +
+      '<div>نقاط الغرفة = مساحتها ÷ كثافة النشاط · سويتش = نقاط ÷ 24 · باتش = عدد السويتشات</div>' +
+      '</details>' +
+      '<h3 style="margin:14px 0 6px;font-size:13px">كميات الداتا</h3>' + boqTable(boq) + csvBtn('dtCsv', boq, 'الداتا') +
+      '</div></div>';
+  }
+
+  /* ---------- صوتيات وأكسس ---------- */
+  function pa(m) {
+    var s = ls('sldLcPa', { area: 0, doors: 0, cov: C.paCov.v, sw: C.paW.v });
+    var A = 0; m.list.forEach(function (r) { A += n(r.area, 0); });
+    if (!s.area) s.area = A || 200;
+    var spk = ceil(n(s.area, 0) / Math.max(5, n(s.cov, C.paCov.v)));
+    var ampW = ceil(spk * n(s.sw, C.paW.v) * C.paAmpMargin.v);
+    var paCable = ceil(spk * 15);
+    var doors = n(s.doors, 0);
+    var accCable = ceil(doors * C.accCable.v);
+
+    var paBoq = [
+      ['سماعة سقف', 'عدد', spk, n(s.area, 0) + ' م² ÷ ' + n(s.cov, C.paCov.v) + ' م² للسماعة'],
+      ['أمبليفاير ' + ampW + ' W', 'عدد', 1, spk + ' × ' + n(s.sw, C.paW.v) + ' W × ' + C.paAmpMargin.v],
+      ['كابل صوتيات', 'م', paCable, spk + ' سماعة × 15 م']
+    ].filter(function (r) { return r[2] > 0; });
+    var accBoq = [
+      ['قارئ كارت/بصمة', 'عدد', doors, 'عدد الأبواب'],
+      ['كونترولر أكسس (2 باب)', 'عدد', doors ? Math.ceil(doors / 2) : 0, doors + ' باب ÷ 2'],
+      ['قفل مغناطيسي', 'عدد', doors, 'قفل لكل باب'],
+      ['زر خروج', 'عدد', doors, 'زر لكل باب'],
+      ['كابل أكسس', 'م', accCable, doors + ' باب × ' + C.accCable.v + ' م']
+    ].filter(function (r) { return r[2] > 0; });
+
+    return '<div class="card"><div class="card-head"><h2>صوتيات (PA) وأكسس — كل نظام بحساباته</h2></div><div class="card-body">' +
+      '<div class="qgrid">' +
+      '<label class="f"><span>مساحة الصوتيات m²</span><input id="paArea" type="number" min="0" step="10" value="' + n(s.area, 0) + '"></label>' +
+      '<label class="f"><span>تغطية السماعة m²</span><input id="paCov" type="number" min="5" step="5" value="' + n(s.cov, C.paCov.v) + '"></label>' +
+      '<label class="f"><span>وات السماعة</span><input id="paW" type="number" min="1" step="1" value="' + n(s.sw, C.paW.v) + '"></label>' +
+      '<label class="f"><span>عدد أبواب الأكسس</span><input id="paDoors" type="number" min="0" step="1" value="' + doors + '"></label>' +
+      '</div>' +
+      '<h3 style="margin:12px 0 6px;font-size:13px">نتيجة الصوتيات</h3>' +
+      '<div class="qres">' +
+      '<div class="qres-row"><span>سماعات</span><b><span class="ltr">' + spk + '</span></b></div>' +
+      '<div class="qres-row"><span>قدرة الأمبليفاير</span><b><span class="ltr">' + spk + ' × ' + n(s.sw, C.paW.v) + ' W × ' + C.paAmpMargin.v + ' = ' + ampW + ' W</span></b></div>' +
+      '</div>' +
+      '<details class="howto" open><summary>إزاي اتحسب؟</summary>' +
+      '<div>سماعات = المساحة ÷ تغطية السماعة · الأمبليفاير = سماعات × وات السماعة × ' + C.paAmpMargin.v + ' (هامش 25%)</div>' +
+      '<div><b>المرجع:</b> ' + C.paCov.src + ' · ' + C.paAmpMargin.src + ' · تغطية السماعة تقديرية وتتراجع مع كتالوج السماعة وارتفاع السقف</div>' +
+      '</details>' +
+      '<h3 style="margin:14px 0 6px;font-size:13px">كميات الصوتيات</h3>' + boqTable(paBoq) + csvBtn('paCsv', paBoq, 'الصوتيات') +
+      '<h3 style="margin:14px 0 6px;font-size:13px">كميات الأكسس</h3>' + (accBoq.length ? boqTable(accBoq) + csvBtn('acCsv', accBoq, 'الأكسس') : '<p class="sub">حدد عدد الأبواب فوق.</p>') +
+      '</div></div>';
+  }
+
+  function render(host, state, sys) {
+    if (!host) return;
+    var m = model();
+    if (!m.LC) { host.innerHTML = '<div class="card"><div class="card-body">موديول الغرف مش محمّل.</div></div>'; return; }
+    var html = sys === 'fa' ? fa(m) : sys === 'cctv' ? cctv(m) : sys === 'data' ? data(m) : pa(m);
+    host.innerHTML = html;
+
+    if (sys === 'fa') {
+      try {
+        var R = root.SLD_LCRISER;
+        var box = document.getElementById('faRiser');
+        if (R && box) {
+          var model2 = R.build(state);
+          if (model2) {
+            var tmp = document.createElement('div');
+            R.render(tmp, state);
+            var svgEl = tmp.querySelector('svg');
+            box.innerHTML = svgEl ? svgEl.outerHTML : '';
+          }
+        }
+      } catch (e) {}
+      var rows = m.list.map(function (r) { var c = m.LC.calcRoom(r); return [r.name || 'غرفة', n(r.area, 0), c.det, c.sound, c.det + c.sound]; });
+      var fireCable = ceil(m.t.devices * C.fireCable.v + m.t.loops * 30);
+      wireCsv('faCsv', [
+        ['لوحة إنذار حريق معتمدة (FACP)', 'عدد', m.t.panels, m.t.loops + ' لوب ÷ ' + C.loopsPerPanel.v],
+        ['كاشف دخان/حرارة', 'عدد', m.t.det, 'مساحة الغرف ÷ تغطية النشاط'],
+        ['سراين/فلاشر', 'عدد', m.t.sound, 'المساحة ÷ ' + C.sounderPer.v],
+        ['كابل إنذار FR', 'م', fireCable, m.t.devices + ' × ' + C.fireCable.v + ' + ' + m.t.loops + ' × 30'],
+        ['مواسير مرنة', 'م', ceil(m.t.devices * 8), m.t.devices + ' × 8']
+      ].filter(function (r) { return r[2] > 0; }));
+    } else if (sys === 'cctv') {
+      wireCsv('ccCsv', [
+        ['كاميرا IP', 'عدد', m.t.cams, 'المساحة ÷ تغطية الكاميرا'],
+        ['سويتش PoE 24 منفذ', 'عدد', m.t.switches, m.t.cams + ' ÷ 24'],
+        ['NVR 16 قناة', 'عدد', m.t.nvr, m.t.cams + ' ÷ 16'],
+        ['هارد ديسك مراقبة', 'عدد', m.t.nvr, 'قرص لكل NVR'],
+        ['كابل Cat6', 'م', ceil(m.t.cams * C.camCable.v), m.t.cams + ' × ' + C.camCable.v]
+      ].filter(function (r) { return r[2] > 0; }));
+    } else if (sys === 'data') {
+      wireCsv('dtCsv', [
+        ['نقطة داتا', 'عدد', m.t.data, 'المساحة ÷ كثافة النشاط'],
+        ['سويتش داتا 24', 'عدد', m.t.dataSwitches, m.t.data + ' ÷ 24'],
+        ['باتش بانل 24', 'عدد', Math.max(1, m.t.dataSwitches), 'باتش لكل سويتش'],
+        ['كابل Cat6', 'م', ceil(m.t.data * C.dataCable.v), m.t.data + ' × ' + C.dataCable.v]
+      ].filter(function (r) { return r[2] > 0; }));
+    } else if (sys === 'pa') {
+      var s = ls('sldLcPa', { area: 0, doors: 0, cov: C.paCov.v, sw: C.paW.v });
+      var A = 0; m.list.forEach(function (r) { A += n(r.area, 0); });
+      if (!s.area) s.area = A || 200;
+      var spk = ceil(n(s.area, 0) / Math.max(5, n(s.cov, C.paCov.v)));
+      wireCsv('paCsv', [
+        ['سماعة سقف', 'عدد', spk, n(s.area, 0) + ' ÷ ' + n(s.cov, C.paCov.v)],
+        ['أمبليفاير', 'عدد', 1, spk + ' × ' + n(s.sw, C.paW.v) + ' × ' + C.paAmpMargin.v + ' W'],
+        ['كابل صوتيات', 'م', ceil(spk * 15), spk + ' × 15']
+      ]);
+      var doors = n(s.doors, 0);
+      wireCsv('acCsv', [
+        ['قارئ كارت/بصمة', 'عدد', doors, 'عدد الأبواب'],
+        ['كونترولر أكسس', 'عدد', Math.ceil(doors / 2), doors + ' ÷ 2'],
+        ['قفل مغناطيسي', 'عدد', doors, 'قفل لكل باب'],
+        ['زر خروج', 'عدد', doors, 'زر لكل باب'],
+        ['كابل أكسس', 'م', ceil(doors * C.accCable.v), doors + ' × ' + C.accCable.v]
+      ].filter(function (r) { return r[2] > 0; }));
+
+      var save = function () {
+        lsSet('sldLcPa', {
+          area: n(document.getElementById('paArea').value, A),
+          cov: n(document.getElementById('paCov').value, C.paCov.v),
+          sw: n(document.getElementById('paW').value, C.paW.v),
+          doors: n(document.getElementById('paDoors').value, 0)
+        });
+        render(host, state, 'pa');
+      };
+      ['paArea', 'paCov', 'paW', 'paDoors'].forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) el.addEventListener('change', save);
+      });
+    }
+  }
+
+  root.SLD_LCSYS = { render: render, SYS: SYS, C: C };
 })(typeof window !== 'undefined' ? window : this);
 
 /* مسار واحد: مدخلات المبنى → غرف → دوائر ولوحات → كابلات وقواطع → ملخص */
@@ -5394,7 +5723,11 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
       tabPanels: 'لوحات وتوزيع',
       tabEarthing: 'تأريض',
       tabSldTop: 'SLD',
-      tabLowcTop: 'تيار منخفض',
+      tabLowcTop: 'غرف التيار الخفيف',
+      tabLcFa: 'إنذار حريق',
+      tabLcCctv: 'كاميرات',
+      tabLcData: 'داتا',
+      tabLcPa: 'صوتيات وأكسس',
       tabCooling: 'تكييف وحمل تبريد',
       tabDuct: 'دكت',
       tabPlumb: 'مواسير وصرف',
@@ -5567,7 +5900,11 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
       tabPanels: 'Panels',
       tabEarthing: 'Earthing',
       tabSldTop: 'SLD',
-      tabLowcTop: 'Low current',
+      tabLowcTop: 'LC rooms',
+      tabLcFa: 'Fire alarm',
+      tabLcCctv: 'CCTV',
+      tabLcData: 'Data',
+      tabLcPa: 'PA & access',
       tabCooling: 'HVAC & cooling load',
       tabDuct: 'Duct',
       tabPlumb: 'Plumbing',
@@ -5738,10 +6075,11 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
   var sub = 'quick';
   var SECTIONS = {
     general: ['project', 'partial', 'design', 'boqtab', 'docs', 'codes', 'guide'],
-    elec: ['lighting', 'sockets', 'cables', 'panels', 'earthing', 'sld', 'lowc', 'demand', 'takeoff', 'boqE'],
+    elec: ['lighting', 'sockets', 'cables', 'panels', 'earthing', 'sld', 'lowc', 'lcfa', 'lccctv', 'lcdata', 'lcpa', 'demand', 'takeoff', 'boqE'],
     mech: ['load', 'hvac', 'plumb', 'air', 'units', 'fire', 'boqM']
   };
   var ELEC_SUB = { cables: 'quick', panels: 'panels', sld: 'sld', lowc: 'lowc' };
+  var LC_SYS = { lcfa: 'fa', lccctv: 'cctv', lcdata: 'data', lcpa: 'pa' };
   var MECH_TAB = { load: 'load', hvac: 'hvac', plumb: 'plumb', air: 'air', units: 'chiller', fire: 'fire' };
   var svgW = 800, svgH = 600, zoomMode = 'fit', zoom = 1;
 
@@ -5857,7 +6195,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
       secBtns[si].classList.toggle('on', sk2 === sec);
     }
     var topMap = { project: 'tabProject', partial: 'tabPartial', design: 'tabDesign', boqtab: 'tabBoqMain', docs: 'tabDocs', codes: 'tabCodes', guide: 'tabGuide',
-      lighting: 'tabLighting', sockets: 'tabSockets', cables: 'tabCables', panels: 'tabPanels', earthing: 'tabEarthing', sld: 'tabSldTop', lowc: 'tabLowcTop',
+      lighting: 'tabLighting', sockets: 'tabSockets', cables: 'tabCables', panels: 'tabPanels', earthing: 'tabEarthing', sld: 'tabSldTop', lowc: 'tabLowcTop', lcfa: 'tabLcFa', lccctv: 'tabLcCctv', lcdata: 'tabLcData', lcpa: 'tabLcPa',
       demand: 'tabDemand', takeoff: 'tabTakeoff', boqE: 'tabBoqElec',
       load: 'tabCooling', hvac: 'tabDuct', plumb: 'tabPlumb', air: 'tabVent', units: 'tabUnits', fire: 'tabFire', boqM: 'tabBoqMech' };
     var tabs = document.querySelectorAll('.tabs:not(.subtabs) button');
@@ -5883,6 +6221,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
     show('view-results', isElec && sub === 'results');
     show('view-sld', isElec && sub === 'sld');
     show('view-lowc', isElec && sub === 'lowc');
+    show('view-lcsys', !!LC_SYS[tab]);
     show('view-boq', (isElec && sub === 'boq') || tab === 'takeoff');
     show('view-mech', !!MECH_TAB[tab]);
     show('view-light', tab === 'lighting');
@@ -6006,9 +6345,17 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
   function renderLcRooms() {
     var h = document.getElementById('lcRoomsHost');
     if (!h || !window.SLD_LCROOM) return;
-    try { SLD_LCROOM.render(h, state, { save: save, rerender: renderAll }); }
+    try { SLD_LCROOM.render(h, state, { save: save, rerender: renderAll, merge: false }); }
     catch (e) { h.innerHTML = '<pre>ERR ' + (e && e.message) + '</pre>'; }
-    renderLcRiser();
+  }
+
+  function renderLcSys() {
+    var h = document.getElementById('lcSysHost');
+    if (!h || !window.SLD_LCSYS) return;
+    var sys = LC_SYS[tab];
+    if (!sys) return;
+    try { SLD_LCSYS.render(h, state, sys); }
+    catch (e) { h.innerHTML = '<pre>ERR lcsys ' + (e && e.message) + '</pre>'; }
   }
 
   function renderLcRiser() {
@@ -7364,6 +7711,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
     renderSystems();
     renderUpload();
     renderLowc();
+    renderLcSys();
     renderCodes();
     renderGuide();
     refresh();
@@ -7401,7 +7749,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
       if (!b) return;
       state.section = b.getAttribute('data-sec');
       save();
-      var list = { general: ['project', 'partial', 'design', 'boqtab', 'docs', 'codes', 'guide'], elec: ['lighting', 'sockets', 'cables', 'panels', 'earthing', 'sld', 'lowc', 'demand', 'takeoff', 'boqE'], mech: ['load', 'hvac', 'plumb', 'air', 'units', 'fire', 'boqM'] }[state.section];
+      var list = { general: ['project', 'partial', 'design', 'boqtab', 'docs', 'codes', 'guide'], elec: ['lighting', 'sockets', 'cables', 'panels', 'earthing', 'sld', 'lowc', 'lcfa', 'lccctv', 'lcdata', 'lcpa', 'demand', 'takeoff', 'boqE'], mech: ['load', 'hvac', 'plumb', 'air', 'units', 'fire', 'boqM'] }[state.section];
       if (list.indexOf(tab) < 0) tab = list[0];
       renderAll();
     });
