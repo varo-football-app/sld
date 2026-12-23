@@ -5,7 +5,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="build" content="12231420">
+<meta name="build" content="12231422">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b2c47">
 <meta name="description" content="أداة MEP: حساب الأحمال والكابلات والقواطع، رسم Single Line Diagram، ميكانيكا (تكييف/سباكة/حريق)، أنظمة ضعيفة، وحصر وكميات.">
@@ -2826,8 +2826,8 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
       P.push('<text x="' + (X + RW / 2) + '" y="' + (Y - 5.8) + '" text-anchor="middle" font-size="2.6" font-weight="700" fill="#0b2c47">' + esc(r.name || '—') + '</text>');
       P.push('<text x="' + (X + RW / 2) + '" y="' + (Y - 2.8) + '" text-anchor="middle" font-size="2" fill="#5b6b7a">' + c.act.ar + ' · ' + c.A.toFixed(1) + ' م²</text>');
       /* الرموز — بس لو الأوضة كبيرة كفاية على الورق، وإلا نكتب العدد */
-      var capL = Math.max(1, Math.floor(RW / 11) * Math.floor(RH / 11));
-      var crowded = (c.lights + c.det + c.socks + c.data + c.cam) > capL;
+      var capL = Math.max(1, Math.floor(RW / 7) * Math.floor(RH / 7));
+      var crowded = (c.lights + c.det + c.socks + c.data + c.cam) > capL * 1.5;
       function fit(n) { return crowded ? Math.max(1, Math.round(n * capL / (c.lights + c.det + c.socks + c.data + c.cam))) : n; }
       if (opt.light && c.lights) {
         var nLight = fit(c.lights);
