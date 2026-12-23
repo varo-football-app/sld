@@ -5,7 +5,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="build" content="12231828">
+<meta name="build" content="12231924">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b2c47">
 <meta name="description" content="أداة MEP: حساب الأحمال والكابلات والقواطع، رسم Single Line Diagram، ميكانيكا (تكييف/سباكة/حريق)، أنظمة ضعيفة، وحصر وكميات.">
@@ -2691,10 +2691,15 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
 
   var UNAV = 'الجدول الأصلي غير متاح — راجع الطبعة الوطنية';
 
-  function nextStd(list, v) {
+  var NOSIZE = 'لا يوجد مقاس في الجدول — مراجعة يدوية';
+  var NOSIZE_EN = 'No size in the table - manual review';
+  /* ceiling lookup: مطابق تام → نفس المقاس، بين مقاسين → أول أكبر، أعلى من الأكبر → null */
+  function ceiling(list, v) {
+    if (!(v > 0)) return null;
     for (var i = 0; i < list.length; i++) if (list[i] >= v - 1e-9) return list[i];
-    return list[list.length - 1];
+    return null;
   }
+  function nextStd(list, v) { return ceiling(list, v); }
 
   function guessAct(name) {
     var s = String(name || '');
@@ -2743,7 +2748,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
     var v = opt.voltage || 400;
     var pf = opt.pf || 0.85;
     var ib = kvaNeed * 1000 / (Math.sqrt(3) * v);
-    var brk = null, cable = null, vdPct = null, code = null;
+    var brk = null, cable = null, vdPct = null, code = null, cabStatus = null, cabNote = '';
     if (root.SLD_CALC && root.SLD_CALC.byId) {
       code = root.SLD_CALC.byId(opt.code || 'iec');
       if (code) {
@@ -2754,11 +2759,13 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
             groupArr: code.groupArrangements ? code.groupArrangements[0] : null,
             voltage: v, vdLimitPct: 5
           });
-          brk = res.breaker; cable = res.size; vdPct = res.vdPct;
+          brk = res.breaker; cable = res.size; vdPct = res.vdPct; cabStatus = res.status; cabNote = res.note;
         } catch (e) { /* ignore */ }
       }
     }
-    return { rows: rows, connTot: connTot, demTot: demTot, areaTot: areaTot, kvaNeed: kvaNeed, trKva: trKva, genKva: genKva, ib: ib, brk: brk, cable: cable, vdPct: vdPct, manual: manual, code: code, v: v, pf: pf };
+    var maxBrk = (code && code.breakers && code.breakers.length) ? code.breakers[code.breakers.length - 1] : null;
+    var overBreaker = maxBrk != null && ib > maxBrk + 1e-9;
+    return { rows: rows, connTot: connTot, demTot: demTot, areaTot: areaTot, kvaNeed: kvaNeed, trKva: trKva, genKva: genKva, ib: ib, brk: brk, cable: cable, vdPct: vdPct, manual: manual, code: code, v: v, pf: pf, maxBrk: maxBrk, overBreaker: overBreaker, cabStatus: cabStatus, cabNote: cabNote };
   }
 
   /* ---------- Excel بمعادلات ---------- */
@@ -2775,6 +2782,11 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
       mv.push(Math.round(Math.sqrt(3) * r * 100) / 100);   /* mV/A/m = √3 × R(Ω/km) — مقاومة فقط بدون مفاعلة */
     });
     return { sizes: sizes, iz: iz, mv: mv };
+  }
+
+  /* معادلة ceiling للشيت: مطابق تام → نفسه، بين مقاسين → أول أكبر، أعلى من الأكبر → «لا يوجد مقاس» */
+  function fCeil(x, rng, ret) {
+    return 'IF(' + x + '="","",IF(' + x + '>MAX(' + rng + '),"' + NOSIZE + '",INDEX(' + ret + ',IFERROR(IF(INDEX(' + rng + ',MATCH(' + x + ',' + rng + ',1))=' + x + ',MATCH(' + x + ',' + rng + ',1),MATCH(' + x + ',' + rng + ',1)+1),1))))';
   }
 
   function buildExcel(state, c, opt) {
@@ -2816,9 +2828,9 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
     var kRow = totRow + 2;
     S.push([]);
     S.push(['الطلب بعد الهامش (kVA)', { f: 'G' + totRow + '*(1+' + MARGIN + ')' }]);
-    S.push(['المحول القياسي (kVA)', { f: 'IFERROR(INDEX(\'مقاسات\'!A2:A' + (TR_STD.length + 1) + ',MATCH(B' + kRow + ',\'مقاسات\'!A2:A' + (TR_STD.length + 1) + ',1)+1),INDEX(\'مقاسات\'!A2:A' + (TR_STD.length + 1) + ',1))' }]);
+    S.push(['المحول القياسي (kVA)', { f: fCeil('B' + kRow, "'مقاسات'!A2:A" + (TR_STD.length + 1), "'مقاسات'!A2:A" + (TR_STD.length + 1)) }]);
     S.push(['المولد المطلوب (kVA)', { f: 'B' + kRow + '*(1+' + GEN_MARGIN + ')/' + GEN_DERATE }]);
-    S.push(['المولد القياسي (kVA)', { f: 'IFERROR(INDEX(\'مقاسات\'!B2:B' + (GEN_STD.length + 1) + ',MATCH(B' + (kRow + 2) + ',\'مقاسات\'!B2:B' + (GEN_STD.length + 1) + ',1)+1),INDEX(\'مقاسات\'!B2:B' + (GEN_STD.length + 1) + ',1))' }]);
+    S.push(['المولد القياسي (kVA)', { f: fCeil('B' + (kRow + 2), "'مقاسات'!B2:B" + (GEN_STD.length + 1), "'مقاسات'!B2:B" + (GEN_STD.length + 1)) }]);
     S.push(['التيار الكلي (A) 3 فاز', { f: 'B' + kRow + '*1000/(SQRT(3)*' + c.v + ')' }]);
 
     /* شيت اللوحة — الجدول الكهربي بمعادلات */
@@ -2846,8 +2858,8 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
         seed[5], seed[6],
         { f: 'IF(OR(E' + nn + '="",I' + nn + '=""),"",IF(K' + nn + '="3",G' + nn + '/(SQRT(3)*I' + nn + '*H' + nn + '),G' + nn + '/(I' + nn + '*H' + nn + ')))' },
         seed[7],
-        { f: 'IF(J' + nn + '="","",IFERROR(INDEX(\'قواطع\'!A2:A' + (breakers.length + 1) + ',MATCH(J' + nn + ',\'قواطع\'!A2:A' + (breakers.length + 1) + ',1)+1),INDEX(\'قواطع\'!A2:A' + (breakers.length + 1) + ',1)))' },
-        { f: 'IF(L' + nn + '="","",IFERROR(INDEX(\'كابلات\'!A2:A' + (cab.sizes.length + 1) + ',MATCH(L' + nn + ',\'كابلات\'!B2:B' + (cab.sizes.length + 1) + ',1)+1),INDEX(\'كابلات\'!A2:A' + (cab.sizes.length + 1) + ',1)))' },
+        { f: fCeil('J' + nn, "'قواطع'!A2:A" + (breakers.length + 1), "'قواطع'!A2:A" + (breakers.length + 1)) },
+        { f: fCeil('L' + nn, "'كابلات'!B2:B" + (cab.sizes.length + 1), "'كابلات'!A2:A" + (cab.sizes.length + 1)) },
         { f: 'IF(M' + nn + '="","",IFERROR(INDEX(\'كابلات\'!B2:B' + (cab.sizes.length + 1) + ',MATCH(M' + nn + ',\'كابلات\'!A2:A' + (cab.sizes.length + 1) + ',0)),""))' },
         { f: 'IF(OR(M' + nn + '="",J' + nn + '=""),"",IFERROR(INDEX(\'كابلات\'!C2:C' + (cab.sizes.length + 1) + ',MATCH(M' + nn + ',\'كابلات\'!A2:A' + (cab.sizes.length + 1) + ',0))*J' + nn + '*P' + nn + '/1000/I' + nn + '*100,""))' },
         seed[8]
@@ -2899,11 +2911,11 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
     var empty = c.rows.length === 0;
     var warn = (c.manual > 0) ? '' :
       '<div class="qres-row"><span>' + tt('الطلب بعد هامش 25%', 'Demand + 25% margin') + ' ' + est + '</span><b><span class="ltr">' + c.kvaNeed.toFixed(1) + ' kVA</span></b></div>' +
-      '<div class="qres-row"><span>' + tt('المحول القياسي', 'Standard transformer') + '</span><b><span class="ltr">' + c.trKva + ' kVA</span></b></div>' +
-      '<div class="qres-row"><span>' + tt('المولد القياسي (تحميل 80%)', 'Standard generator (80% load)') + ' ' + est + '</span><b><span class="ltr">' + c.genKva + ' kVA</span></b></div>' +
+      '<div class="qres-row"><span>' + tt('المحول القياسي', 'Standard transformer') + '</span><b>' + (c.trKva ? '<span class="ltr">' + c.trKva + ' kVA</span>' : '<span class="pill bad">' + tt(NOSIZE, NOSIZE_EN) + '</span>') + '</b></div>' +
+      '<div class="qres-row"><span>' + tt('المولد القياسي (تحميل 80%)', 'Standard generator (80% load)') + ' ' + est + '</span><b>' + (c.genKva ? '<span class="ltr">' + c.genKva + ' kVA</span>' : '<span class="pill bad">' + tt(NOSIZE, NOSIZE_EN) + '</span>') + '</b></div>' +
       '<div class="qres-row"><span>' + tt('التيار الكلي (3 فاز)', 'Total current (3-phase)') + '</span><b><span class="ltr">' + c.ib.toFixed(1) + ' A</span></b></div>' +
-      (c.brk ? '<div class="qres-row"><span>' + tt('القاطع الرئيسي', 'Main breaker') + '</span><b><span class="ltr">' + c.brk + ' A</span></b></div>' : '') +
-      (c.cable ? '<div class="qres-row"><span>' + tt('كابل المغذي', 'Main feeder') + '</span><b><span class="ltr">' + c.cable + ' mm²</span> · ' + (c.vdPct != null ? c.vdPct.toFixed(2) + ' %' : '') + '</b></div>' : '');
+      (c.overBreaker ? '<div class="qres-row"><span>' + tt('القاطع الرئيسي', 'Main breaker') + '</span><b><span class="pill bad">' + tt('التيار أعلى من أكبر قاطع في الجدول (' + c.maxBrk + ' A) — مراجعة يدوية', 'Current above the largest breaker in the table (' + c.maxBrk + ' A) - manual review') + '</span></b></div>' : (c.brk ? '<div class="qres-row"><span>' + tt('القاطع الرئيسي', 'Main breaker') + '</span><b><span class="ltr">' + c.brk + ' A</span></b></div>' : '')) +
+      (c.cable ? '<div class="qres-row"><span>' + tt('كابل المغذي', 'Main feeder') + '</span><b><span class="ltr">' + c.cable + ' mm²</span> · ' + (c.vdPct != null ? c.vdPct.toFixed(2) + ' %' : '') + (c.cabStatus && c.cabStatus !== 'ok' ? ' <span class="pill bad">' + tt('مفيش كابل مطابق في الجدول — مراجعة يدوية', 'No matching cable in the table - manual review') + '</span>' : '') + '</b></div>' : '');
 
     host.innerHTML =
       '<div class="card"><div class="card-head"><h2>' + tt('حاسبة المحول/المولد من المساحة + النشاط', 'Transformer/generator from area + activity') + '</h2><div class="spacer"></div>' +
@@ -2948,7 +2960,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
     });
   }
 
-  root.SLD_SIZING = { ACT: ACT, compute: compute, render: render, buildExcel: buildExcel, TR_STD: TR_STD, GEN_STD: GEN_STD };
+  root.SLD_SIZING = { ACT: ACT, compute: compute, render: render, buildExcel: buildExcel, TR_STD: TR_STD, GEN_STD: GEN_STD, ceiling: ceiling, NOSIZE: NOSIZE };
 })(typeof window !== 'undefined' ? window : this);
 
 /* لوحة رسم احترافية: A3 بمقياس 1:100 — حوائط بسماكة، فتحات أبواب، مقاسات، ليجند، شمال، بلوك عنوان */
