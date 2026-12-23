@@ -5,7 +5,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="build" content="12231438">
+<meta name="build" content="12231440">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b2c47">
 <meta name="description" content="أداة MEP: حساب الأحمال والكابلات والقواطع، رسم Single Line Diagram، ميكانيكا (تكييف/سباكة/حريق)، أنظمة ضعيفة، وحصر وكميات.">
@@ -2917,7 +2917,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
       if (opt.light && c.lights) {
         var LPx = lightPlan(r, c.act);
         var ly2 = planMode ? (Y + 9.6) : (Y + 4.6), lf = RW >= 36 ? 2 : 1.7;
-        LBL.push('<text x="' + (X + RW / 2) + '" y="' + ly2 + '" text-anchor="middle" font-size="' + lf + '" font-weight="700" fill="#0b5c2e"' + halo + '>' + LPx.N + ' كشاف · ' + LPx.lux + ' lux · ' + n1(LPx.sx) + '×' + n1(LPx.sy) + ' م</text>');
+        LBL.push('<text x="' + (X + RW / 2) + '" y="' + ly2 + '" text-anchor="middle" font-size="' + lf + '" font-weight="700" fill="#0b5c2e"' + halo + '>' + LPx.N + ' كشاف · ' + LPx.lux + ' lux · ' + n1(LPx.sx) + '×' + n1(LPx.sy) + ' m</text>');
       }
       if (crowded) P.push('<text x="' + (X + 1.5) + '" y="' + (Y + RH - 1.6) + '" text-anchor="start" font-size="2" fill="#8a5a00">×' + (c.lights + c.socks + c.det + c.data + c.cam) + '</text>');
       /* مقاسات الأوضة — بس لو الأوضة كبيرة كفاية على الورق */
