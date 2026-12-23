@@ -481,6 +481,15 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
 .howto[open] summary:before { content: "\25BE "; }
 .howto div { margin-top: 3px; line-height: 1.6; }
 .howto b { color: var(--ink-2); }
+
+.mode-ov { position: fixed; inset: 0; background: rgba(15,23,42,.55); display: flex; align-items: center; justify-content: center; padding: 14px; z-index: 90; }
+.mode-box { background: #fff; border-radius: 14px; padding: 14px; width: 100%; max-width: 420px; max-height: 92vh; overflow: auto; }
+.mode-box h2 { font-size: 15px; margin: 0 0 2px; }
+.mode-box .sub { font-size: 11px; color: #64748b; margin: 0 0 10px; }
+.mode-card { display: block; width: 100%; text-align: start; background: #f8fafc; border: 1px solid var(--line); border-radius: 10px; padding: 10px 11px; margin-bottom: 8px; cursor: pointer; }
+.mode-card b { display: block; font-size: 13px; color: #0f172a; margin-bottom: 3px; }
+.mode-card span { display: block; font-size: 11px; color: #475569; line-height: 1.6; }
+.mode-skip { background: none; border: 0; color: #64748b; font-size: 11px; cursor: pointer; padding: 4px 0; }
 </style>
 </head>
 <body>
@@ -3023,7 +3032,35 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     roomCalc(); loadCalc(); cableCalc(); boqCalc();
   }
 
-  root.SLD_PARTIAL = { render: render, roomCalc: roomCalc, loadCalc: loadCalc, cableCalc: cableCalc, boqCalc: boqCalc };
+
+  /* ---------- شاشة البداية: مسارين ---------- */
+  function startScreen() {
+    try { if (localStorage.getItem('sldMode')) return; } catch (e) {}
+    var d = document.createElement('div');
+    d.className = 'mode-ov';
+    d.innerHTML =
+      '<div class="mode-box">' +
+      '<h2>تبدأ منين؟</h2>' +
+      '<p class="sub">نفس المحرّك ونفس المراجع في المسارين.</p>' +
+      '<button type="button" class="mode-card" data-mode="full"><b>تصميم كامل</b><span>مدخلات المبنى أو الرسمة → أحمال، لوحات، كابلات، SLD، كميات، تقرير — خطوة ورا خطوة</span></button>' +
+      '<button type="button" class="mode-card" data-mode="part"><b>حساب جزئي / تكملة</b><span>أوضة واحدة، أو حمل وتيار، أو كابل وقاطع، أو بند كميات — لو معاك بيانات جاهزة ابدأ من الناقص بس</span></button>' +
+      '<button type="button" class="mode-skip">تخطّي</button>' +
+      '</div>';
+    document.body.appendChild(d);
+    function go(mode) {
+      try { localStorage.setItem('sldMode', mode); } catch (e) {}
+      d.remove();
+      var want = mode === 'full' ? 'project' : 'partial';
+      var btn = document.querySelector('.tabs:not(.subtabs) button[data-tab="' + want + '"]');
+      if (btn) btn.click();
+    }
+    d.querySelectorAll('.mode-card').forEach(function (b) {
+      b.addEventListener('click', function () { go(b.getAttribute('data-mode')); });
+    });
+    d.querySelector('.mode-skip').addEventListener('click', function () { d.remove(); });
+  }
+
+  root.SLD_PARTIAL = { render: render, startScreen: startScreen, roomCalc: roomCalc, loadCalc: loadCalc, cableCalc: cableCalc, boqCalc: boqCalc };
 })(typeof globalThis !== 'undefined' ? globalThis : this);
 
 /* مسار واحد: مدخلات المبنى → غرف → دوائر ولوحات → كابلات وقواطع → ملخص */
@@ -6204,6 +6241,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     normalizeSettings();
     renderAll();
     bindEvents();
+    if (window.SLD_PARTIAL && SLD_PARTIAL.startScreen) SLD_PARTIAL.startScreen();
   }
 
 
