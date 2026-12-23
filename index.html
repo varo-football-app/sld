@@ -524,6 +524,9 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
 .sections { display: flex; gap: 6px; padding: 6px 8px 0; background: #0b1220; }
 .sections button { flex: 1 1 0; border: 0; background: rgba(255,255,255,.08); color: #cbd5e1; font-size: 12.5px; font-weight: 700; padding: 7px 4px; border-radius: 8px 8px 0 0; cursor: pointer; }
 .sections button.on { background: #fff; color: #0f172a; }
+
+/* التبويبات بقت فوق، فشرايط الأنظمة جوه الميكانيكا مش محتاجة */
+#mechHost .chips { display: none; }
 </style>
 </head>
 <body>
@@ -548,19 +551,30 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
 </nav>
 
 <nav class="tabs">
-  <button type="button" data-tab="elec" class="on"></button>
-  <button type="button" data-tab="mech" data-sec="mech"></button>
-  <button type="button" data-tab="demand" data-sec="elec"></button>
   <button type="button" data-tab="project" data-sec="general"></button>
   <button type="button" data-tab="partial" data-sec="general"></button>
   <button type="button" data-tab="design" data-sec="general"></button>
   <button type="button" data-tab="boqtab" data-sec="general"></button>
-  <button type="button" data-tab="boqE" data-sec="elec"></button>
-  <button type="button" data-tab="boqM" data-sec="mech"></button>
-  <button type="button" data-tab="takeoff" data-sec="elec"></button>
   <button type="button" data-tab="docs" data-sec="general"></button>
   <button type="button" data-tab="codes" data-sec="general"></button>
   <button type="button" data-tab="guide" data-sec="general"></button>
+  <button type="button" data-tab="lighting" data-sec="elec"></button>
+  <button type="button" data-tab="sockets" data-sec="elec"></button>
+  <button type="button" data-tab="cables" data-sec="elec"></button>
+  <button type="button" data-tab="panels" data-sec="elec"></button>
+  <button type="button" data-tab="earthing" data-sec="elec"></button>
+  <button type="button" data-tab="sld" data-sec="elec"></button>
+  <button type="button" data-tab="lowc" data-sec="elec"></button>
+  <button type="button" data-tab="demand" data-sec="elec"></button>
+  <button type="button" data-tab="takeoff" data-sec="elec"></button>
+  <button type="button" data-tab="boqE" data-sec="elec"></button>
+  <button type="button" data-tab="load" data-sec="mech"></button>
+  <button type="button" data-tab="hvac" data-sec="mech"></button>
+  <button type="button" data-tab="plumb" data-sec="mech"></button>
+  <button type="button" data-tab="air" data-sec="mech"></button>
+  <button type="button" data-tab="units" data-sec="mech"></button>
+  <button type="button" data-tab="fire" data-sec="mech"></button>
+  <button type="button" data-tab="boqM" data-sec="mech"></button>
 </nav>
 
 <nav class="tabs subtabs" id="subtabs">
@@ -614,6 +628,9 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     <section id="view-lowc" hidden><div id="lowcHost"></div></section>
   </section>
 
+  <section id="view-light" hidden><div id="lightHost"></div></section>
+  <section id="view-sockets" hidden><div id="socketsHost"></div></section>
+  <section id="view-earth" hidden><div id="earthHost"></div></section>
   <section id="view-mech" hidden><div id="mechHost"></div></section>
   <section id="view-demand" hidden><div id="demandHost"></div></section>
   <section id="view-boqtab" hidden><div id="boqHost"></div></section>
@@ -3420,6 +3437,182 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
   root.SLD_DOCS = { FORMS: F, render: render };
 })(typeof globalThis !== 'undefined' ? globalThis : this);
 
+/* أنظمة مفردة: إنارة / برايز / تأريض — كل واحد بحسابه ومرجعه ومثاله */
+(function (root) {
+  function num(v, d) { v = parseFloat(v); return isFinite(v) ? v : d; }
+  function r1(v) { return Math.round(v * 10) / 10; }
+  function r2(v) { return Math.round(v * 100) / 100; }
+  function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  function act(id) {
+    var A = (root.SLD_DESIGN || {}).ACT || {};
+    return A[id] || A.office || {};
+  }
+  function actOpts(sel) {
+    var A = (root.SLD_DESIGN || {}).ACT || {};
+    return Object.keys(A).map(function (k) {
+      return '<option value="' + k + '"' + (k === sel ? ' selected' : '') + '>' + esc(A[k].ar) + '</option>';
+    }).join('');
+  }
+  function row(l, v, note) {
+    return '<div class="qres-row"><span>' + l + '</span><b><span class="ltr">' + v + '</span></b></div>' + (note ? '<div class="sub">' + note + '</div>' : '');
+  }
+  function howto(ref, rule, ex) {
+    return '<details class="howto"><summary>إزاي اتحسب؟</summary>' +
+      '<div><b>المرجع:</b> ' + ref + '</div><div><b>القاعدة:</b> ' + rule + '</div>' +
+      '<div><b>مثال من الشاشة:</b> <span class="ltr" dir="ltr">' + ex + '</span></div></details>';
+  }
+  function csv(name, rows) {
+    var text = rows.map(function (r) { return r.map(function (c) { return '"' + String(c).replace(/"/g, '""') + '"'; }).join(','); }).join('\r\n');
+    var blob = new Blob(['\ufeff' + text], { type: 'text/csv;charset=utf-8' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = name + '.csv';
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  }
+
+  /* ---------- إنارة ---------- */
+  function lighting(host) {
+    host.innerHTML =
+      '<div class="card"><div class="card-head"><h2>الإنارة — عدد الوحدات والقدرة</h2></div><div class="card-body">' +
+      '<div class="pform">' +
+      '<label class="pf"><span>المساحة (م²)</span><input id="ltA" type="number" value="120" min="1"></label>' +
+      '<label class="pf"><span>نشاط المكان</span><select id="ltAct">' + actOpts('office') + '</select></label>' +
+      '<label class="pf"><span>لومن للوحدة (lm)</span><input id="ltLm" type="number" value="3600" min="100" step="100"></label>' +
+      '<label class="pf"><span>قدرة الوحدة (W)</span><input id="ltW" type="number" value="36" min="1"></label>' +
+      '<label class="pf"><span>معامل الاستخدام UF</span><input id="ltUf" type="number" value="0.6" min="0.2" max="1" step="0.05"></label>' +
+      '<label class="pf"><span>معامل الصيانة MF</span><input id="ltMf" type="number" value="0.8" min="0.4" max="1" step="0.05"></label>' +
+      '</div><div id="ltOut"></div></div></div>' +
+      '<p class="disclaimer">الحساب بطريقة اللومن (Lumen method) للتقدير؛ التوزيع النهائي ببرنامج إضاءة (DIALux) ومعاملات المكان الفعلية.</p>';
+    function calc() {
+      var A = num(document.getElementById('ltA').value, 120);
+      var a = act(document.getElementById('ltAct').value);
+      var E = a.lux || 300;
+      var lm = num(document.getElementById('ltLm').value, 3600);
+      var w = num(document.getElementById('ltW').value, 36);
+      var uf = num(document.getElementById('ltUf').value, 0.6);
+      var mf = num(document.getElementById('ltMf').value, 0.8);
+      var N = Math.ceil((E * A) / Math.max(1, lm * uf * mf));
+      var kw = N * w / 1000;
+      var wm2 = A > 0 ? (N * w) / A : 0;
+      document.getElementById('ltOut').innerHTML =
+        '<div class="qres">' +
+        row('شدة الإضاءة المطلوبة', E + ' lux', a.luxSrc || '') +
+        row('عدد الوحدات', N + ' وحدة', 'تقريب لأعلى') +
+        row('القدرة الكلية', r2(kw) + ' kW', 'عدد × قدرة الوحدة') +
+        row('الكثافة', r1(wm2) + ' W/m²', 'للمقارنة مع جداول الكثافة') +
+        row('الدوائر', Math.max(1, Math.ceil(N / 12)) + ' دائرة', 'حتى 12 وحدة/دائرة (ممارسة)') +
+        '</div>' +
+        howto('EN 12464-1 (شدة الإضاءة لكل نشاط) · طريقة اللومن IEC/CIE',
+          'N = (E × A) ÷ (Φ × UF × MF)؛ القدرة = N × W؛ الكثافة = القدرة ÷ المساحة',
+          '(' + E + ' × ' + A + ') / (' + lm + ' × ' + uf + ' × ' + mf + ') = ' + N + ' units | ' + N + ' × ' + w + ' W = ' + r2(kw) + ' kW') +
+        '<div class="row-btns"><button class="btn" type="button" id="ltCsv">صدّر CSV</button></div>';
+      document.getElementById('ltCsv').onclick = function () {
+        csv('lighting', [['البند', 'القيمة', 'الوحدة'], ['المساحة', A, 'm2'], ['lux', E, 'lux'],
+          ['عدد الوحدات', N, 'no'], ['القدرة', r2(kw), 'kW'], ['الكثافة', r1(wm2), 'W/m2']]);
+      };
+    }
+    ['ltA', 'ltAct', 'ltLm', 'ltW', 'ltUf', 'ltMf'].forEach(function (id) {
+      var el = document.getElementById(id);
+      el.addEventListener('input', calc); el.addEventListener('change', calc);
+    });
+    calc();
+  }
+
+  /* ---------- برايز ---------- */
+  function sockets(host) {
+    host.innerHTML =
+      '<div class="card"><div class="card-head"><h2>البرايز — العدد والدوائر</h2></div><div class="card-body">' +
+      '<div class="pform">' +
+      '<label class="pf"><span>المساحة (م²)</span><input id="skA" type="number" value="120" min="1"></label>' +
+      '<label class="pf"><span>نشاط المكان</span><select id="skAct">' + actOpts('office') + '</select></label>' +
+      '<label class="pf"><span>برايز إضافية (مكاتب/أجهزة)</span><input id="skExtra" type="number" value="4" min="0"></label>' +
+      '<label class="pf"><span>أقصى بريزة على دائرة</span><input id="skPer" type="number" value="8" min="1"></label>' +
+      '</div><div id="skOut"></div></div></div>' +
+      '<p class="disclaimer">معدلات التوزيع ممارسة تصميم (لكل نشاط)؛ الحد النهائي بعدد البرايز على الدائرة من كود البلد ومواصفة المشروع.</p>';
+    function calc() {
+      var A = num(document.getElementById('skA').value, 120);
+      var a = act(document.getElementById('skAct').value);
+      var extra = num(document.getElementById('skExtra').value, 0);
+      var per = num(document.getElementById('skPer').value, 8);
+      var base = Math.max(a.socketMin || 4, Math.round(A / (a.socketPerM2 || 12)));
+      var N = base + extra;
+      var circuits = Math.max(1, Math.ceil(N / per));
+      var kva = N * 0.2; /* 200 VA/بريزة تقديري */
+      document.getElementById('skOut').innerHTML =
+        '<div class="qres">' +
+        row('عدد البرايز', N + '', 'أساسي ' + base + ' + إضافي ' + extra) +
+        row('عدد الدوائر', circuits + ' دائرة', 'كل ' + per + ' بريزة على دائرة') +
+        row('حمل تقديري', r1(kva) + ' kVA', '200 VA لكل بريزة') +
+        row('المعدل', r1(A / Math.max(1, N)) + ' m²/بريزة', a.socketSrc || '') +
+        '</div>' +
+        howto('ممارسة تصميم لكل نشاط · NEC 220.14(I)/220.44 لمعامل الطلب · كود البلد لعدد النقاط على الدائرة',
+          'العدد = max(الحد الأدنى للنشاط، المساحة ÷ معدل التوزيع) + إضافي؛ الدوائر = العدد ÷ أقصى بريزة/دائرة؛ الحمل = 200 VA × العدد',
+          A + ' / ' + (a.socketPerM2 || 12) + ' = ' + base + ' sockets + ' + extra + ' = ' + N + ' | ' + N + ' / ' + per + ' = ' + circuits + ' circuits') +
+        '<div class="row-btns"><button class="btn" type="button" id="skCsv">صدّر CSV</button></div>';
+      document.getElementById('skCsv').onclick = function () {
+        csv('sockets', [['البند', 'القيمة', 'الوحدة'], ['المساحة', A, 'm2'], ['البرايز', N, 'no'],
+          ['الدوائر', circuits, 'no'], ['الحمل', r1(kva), 'kVA']]);
+      };
+    }
+    ['skA', 'skAct', 'skExtra', 'skPer'].forEach(function (id) {
+      var el = document.getElementById(id);
+      el.addEventListener('input', calc); el.addEventListener('change', calc);
+    });
+    calc();
+  }
+
+  /* ---------- تأريض ---------- */
+  function earthing(host) {
+    host.innerHTML =
+      '<div class="card"><div class="card-head"><h2>التأريض — مقاومة القطب ومقاس الموصل</h2></div><div class="card-body">' +
+      '<div class="pform">' +
+      '<label class="pf"><span>مقاومية التربة ρ (Ω·m)</span><input id="erR" type="number" value="100" min="1" step="10"></label>' +
+      '<label class="pf"><span>طول القطب L (m)</span><input id="erL" type="number" value="3" min="0.5" step="0.5"></label>' +
+      '<label class="pf"><span>قطر القطب d (mm)</span><input id="erD" type="number" value="16" min="6" step="2"></label>' +
+      '<label class="pf"><span>عدد الأقطاب</span><input id="erN" type="number" value="1" min="1"></label>' +
+      '<label class="pf"><span>المقاومة المطلوبة (Ω)</span><input id="erT" type="number" value="5" min="0.5" step="0.5"></label>' +
+      '<label class="pf"><span>مقطع الموصل الرئيسي (mm²)</span><input id="erS" type="number" value="35" min="1.5" step="1"></label>' +
+      '</div><div id="erOut"></div></div></div>' +
+      '<p class="disclaimer">المعادلة لقطب واحد مدفون رأسياً في تربة متجانسة (Dwight). التربة الطبقية تحتاج قياس فعلي (Fall-of-Potential).</p>';
+    function calc() {
+      var rho = num(document.getElementById('erR').value, 100);
+      var L = num(document.getElementById('erL').value, 3);
+      var dmm = num(document.getElementById('erD').value, 16);
+      var n = Math.max(1, num(document.getElementById('erN').value, 1));
+      var target = num(document.getElementById('erT').value, 5);
+      var S = num(document.getElementById('erS').value, 35);
+      var d = dmm / 1000;
+      var R1 = (rho / (2 * Math.PI * L)) * (Math.log((4 * L) / d) - 1);
+      /* معامل الترابط بين الأقطاب (تقريبي حسب المسافة = 2L) */
+      var k = n > 1 ? (1 + 0.6 * (n - 1)) / n : 1;
+      var Rn = R1 * k;
+      var pe = S <= 16 ? S : (S <= 35 ? 16 : S / 2);
+      document.getElementById('erOut').innerHTML =
+        '<div class="qres">' +
+        row('مقاومة القطب الواحد', r1(R1) + ' Ω', 'ρ/(2πL) × (ln(4L/d) − 1)') +
+        row('مقاومة ' + n + ' قطب', r1(Rn) + ' Ω', 'بمعامل ترابط تقريبي') +
+        row('الحالة', Rn <= target ? 'مقبول' : 'محتاج تحسين', 'المطلوب ≤ ' + target + ' Ω') +
+        row('موصل الأرضي (PE)', pe + ' mm²', 'IEC 60364-5-54 للطور ' + S + ' mm²') +
+        (Rn > target ? row('عدد الأقطاب المطلوب', Math.ceil(n * (Rn / target)) + '', 'تقريب لتحقيق ' + target + ' Ω') : '') +
+        '</div>' +
+        howto('IEC 60364-5-54 (موصل الحماية) · معادلة Dwight لمقاومة القطب · IEC 62305 للحماية من الصواعق',
+          'R = ρ/(2πL) × (ln(4L/d) − 1)؛ عدة أقطاب: R×معامل الترابط؛ PE: S≤16 → S، 16<S≤35 → 16، >35 → S/2',
+          '(' + rho + '/(2π×' + L + ')) × (ln(4×' + L + '/' + d + ') − 1) = ' + r1(R1) + ' Ω | PE لـ ' + S + ' mm² = ' + pe + ' mm²') +
+        '<div class="row-btns"><button class="btn" type="button" id="erCsv">صدّر CSV</button></div>';
+      document.getElementById('erCsv').onclick = function () {
+        csv('earthing', [['البند', 'القيمة', 'الوحدة'], ['التربة', rho, 'ohm.m'], ['R قطب', r1(R1), 'ohm'],
+          ['R نظام', r1(Rn), 'ohm'], ['PE', pe, 'mm2']]);
+      };
+    }
+    ['erR', 'erL', 'erD', 'erN', 'erT', 'erS'].forEach(function (id) {
+      var el = document.getElementById(id);
+      el.addEventListener('input', calc); el.addEventListener('change', calc);
+    });
+    calc();
+  }
+
+  root.SLD_SYS = { lighting: lighting, sockets: sockets, earthing: earthing };
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+
 /* مسار واحد: مدخلات المبنى → غرف → دوائر ولوحات → كابلات وقواطع → ملخص */
 (function (root) {
   function n(v, d) { var x = parseFloat(v); return isFinite(x) ? x : (d || 0); }
@@ -4553,6 +4746,19 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
       secGeneral: 'عام',
       secElec: 'كهربا',
       secMech: 'ميكانيكا',
+      tabLighting: 'إنارة',
+      tabSockets: 'برايز',
+      tabCables: 'كابلات وقواطع',
+      tabPanels: 'لوحات وتوزيع',
+      tabEarthing: 'تأريض',
+      tabSldTop: 'SLD',
+      tabLowcTop: 'تيار منخفض',
+      tabCooling: 'تكييف وحمل تبريد',
+      tabDuct: 'دكت',
+      tabPlumb: 'مواسير وصرف',
+      tabVent: 'تهوية',
+      tabUnits: 'وحدات ومعدات',
+      tabFire: 'حريق',
       tabBoqElec: 'كميات كهربا',
       tabBoqMech: 'كميات ميكانيكا',
       tabDesign: 'تصميم تلقائي',
@@ -4713,6 +4919,19 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
       secGeneral: 'General',
       secElec: 'Electrical',
       secMech: 'Mechanical',
+      tabLighting: 'Lighting',
+      tabSockets: 'Sockets',
+      tabCables: 'Cables & breakers',
+      tabPanels: 'Panels',
+      tabEarthing: 'Earthing',
+      tabSldTop: 'SLD',
+      tabLowcTop: 'Low current',
+      tabCooling: 'HVAC & cooling load',
+      tabDuct: 'Duct',
+      tabPlumb: 'Plumbing',
+      tabVent: 'Ventilation',
+      tabUnits: 'Units & equipment',
+      tabFire: 'Fire fighting',
       tabBoqElec: 'Electrical BOQ',
       tabBoqMech: 'Mechanical BOQ',
       tabDesign: 'Auto design',
@@ -4974,7 +5193,15 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     document.getElementById('resetBtn').textContent = t('reset');
     document.getElementById('svgBtn').textContent = t('svg');
 
-    var SECTIONS = { general: ['project', 'partial', 'design', 'docs', 'boqtab', 'codes', 'guide'], elec: ['elec', 'demand', 'takeoff', 'boqE'], mech: ['mech', 'boqM'] };
+    var SECTIONS = {
+      general: ['project', 'partial', 'design', 'boqtab', 'docs', 'codes', 'guide'],
+      elec: ['lighting', 'sockets', 'cables', 'panels', 'earthing', 'sld', 'lowc', 'demand', 'takeoff', 'boqE'],
+      mech: ['load', 'hvac', 'plumb', 'air', 'units', 'fire', 'boqM']
+    };
+    var ELEC_SUB = { cables: 'quick', panels: 'panels', sld: 'sld', lowc: 'lowc' };
+    var MECH_TAB = { load: 'load', hvac: 'hvac', plumb: 'plumb', air: 'air', units: 'chiller', fire: 'fire' };
+    if (ELEC_SUB[tab]) sub = ELEC_SUB[tab];
+    if (MECH_TAB[tab]) { state.mech = state.mech || {}; state.mech.tab = MECH_TAB[tab]; }
     var foundSec = null;
     Object.keys(SECTIONS).forEach(function (k) { if (SECTIONS[k].indexOf(tab) >= 0) foundSec = k; });
     if (foundSec) state.section = foundSec;
@@ -4987,7 +5214,10 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
       secBtns[si].textContent = t(sk2 === 'general' ? 'secGeneral' : (sk2 === 'elec' ? 'secElec' : 'secMech'));
       secBtns[si].classList.toggle('on', sk2 === sec);
     }
-    var topMap = { elec: 'tabElec', mech: 'tabMech', demand: 'tabDemand', project: 'tabProject', partial: 'tabPartial', docs: 'tabDocs', design: 'tabDesign', boqtab: 'tabBoqMain', boqE: 'tabBoqElec', boqM: 'tabBoqMech', takeoff: 'tabTakeoff', codes: 'tabCodes', guide: 'tabGuide' };
+    var topMap = { project: 'tabProject', partial: 'tabPartial', design: 'tabDesign', boqtab: 'tabBoqMain', docs: 'tabDocs', codes: 'tabCodes', guide: 'tabGuide',
+      lighting: 'tabLighting', sockets: 'tabSockets', cables: 'tabCables', panels: 'tabPanels', earthing: 'tabEarthing', sld: 'tabSldTop', lowc: 'tabLowcTop',
+      demand: 'tabDemand', takeoff: 'tabTakeoff', boqE: 'tabBoqElec',
+      load: 'tabCooling', hvac: 'tabDuct', plumb: 'tabPlumb', air: 'tabVent', units: 'tabUnits', fire: 'tabFire', boqM: 'tabBoqMech' };
     var tabs = document.querySelectorAll('.tabs:not(.subtabs) button');
     for (var i = 0; i < tabs.length; i++) {
       var k = tabs[i].getAttribute('data-tab');
@@ -5002,9 +5232,9 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
       subs[j].textContent = t(subMap[sk] || sk);
       subs[j].classList.toggle('on', sk === sub);
     }
-    document.getElementById('subtabs').hidden = tab !== 'elec';
+    document.getElementById('subtabs').hidden = true;
 
-    var isElec = tab === 'elec';
+    var isElec = !!ELEC_SUB[tab];
     show('view-elec', isElec);
     show('view-quick', isElec && sub === 'quick');
     show('view-data', isElec && sub === 'panels');
@@ -5012,7 +5242,10 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     show('view-sld', isElec && sub === 'sld');
     show('view-lowc', isElec && sub === 'lowc');
     show('view-boq', (isElec && sub === 'boq') || tab === 'takeoff');
-    show('view-mech', tab === 'mech');
+    show('view-mech', !!MECH_TAB[tab]);
+    show('view-light', tab === 'lighting');
+    show('view-sockets', tab === 'sockets');
+    show('view-earth', tab === 'earthing');
     show('view-demand', tab === 'demand');
     show('view-boqtab', tab === 'boqtab' || tab === 'boqE' || tab === 'boqM');
     show('view-design', tab === 'design');
@@ -6430,6 +6663,21 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     catch (e) { h.innerHTML = '<pre>ERR ' + (e && e.message) + '</pre>'; }
   }
 
+  function renderSystems() {
+    if (!window.SLD_SYS) return;
+    var l = document.getElementById('lightHost');
+    var s = document.getElementById('socketsHost');
+    var e = document.getElementById('earthHost');
+    try {
+      if (l && tab === 'lighting') SLD_SYS.lighting(l);
+      if (s && tab === 'sockets') SLD_SYS.sockets(s);
+      if (e && tab === 'earthing') SLD_SYS.earthing(e);
+    } catch (err) {
+      var h = l || s || e;
+      if (h) h.innerHTML = '<pre>ERR ' + (err && err.message) + '</pre>';
+    }
+  }
+
   function renderDocs() {
     var h = document.getElementById('docsHost');
     if (!h) return;
@@ -6451,6 +6699,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     renderProject();
     renderPartial();
     renderDocs();
+    renderSystems();
     renderUpload();
     renderLowc();
     renderCodes();
@@ -6490,7 +6739,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
       if (!b) return;
       state.section = b.getAttribute('data-sec');
       save();
-      var list = { general: ['project', 'partial', 'design', 'docs', 'boqtab', 'codes', 'guide'], elec: ['elec', 'demand', 'takeoff', 'boqE'], mech: ['mech', 'boqM'] }[state.section];
+      var list = { general: ['project', 'partial', 'design', 'boqtab', 'docs', 'codes', 'guide'], elec: ['lighting', 'sockets', 'cables', 'panels', 'earthing', 'sld', 'lowc', 'demand', 'takeoff', 'boqE'], mech: ['load', 'hvac', 'plumb', 'air', 'units', 'fire', 'boqM'] }[state.section];
       if (list.indexOf(tab) < 0) tab = list[0];
       renderAll();
     });
@@ -6499,13 +6748,14 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
       if (!b) return;
       tab = b.getAttribute('data-tab');
       renderShell();
-      if (tab === 'mech') renderMech();
+      if (MECH_TAB[tab]) renderMech();
     if (tab === 'demand') renderDemand();
     if (tab === 'boqtab' || tab === 'boqE' || tab === 'boqM') renderBoqTab();
     if (tab === 'design') renderDesign();
     if (tab === 'project') renderProject();
     if (tab === 'partial') renderPartial();
     if (tab === 'docs') renderDocs();
+    renderSystems();
       if (tab === 'takeoff') { renderUpload(); renderBoq(); }
       if (tab === 'codes') renderCodes();
       if (tab === 'guide') renderGuide();
