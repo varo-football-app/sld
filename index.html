@@ -503,6 +503,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
   <button type="button" data-tab="mech"></button>
   <button type="button" data-tab="demand"></button>
   <button type="button" data-tab="project"></button>
+  <button type="button" data-tab="partial"></button>
   <button type="button" data-tab="design"></button>
   <button type="button" data-tab="boqtab"></button>
   <button type="button" data-tab="takeoff"></button>
@@ -566,6 +567,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
   <section id="view-boqtab" hidden><div id="boqHost"></div></section>
   <section id="view-design" hidden><div id="designHost"></div></section>
   <section id="view-project" hidden><div id="projectHost"></div></section>
+  <section id="view-partial" hidden><div id="partialHost"></div></section>
 
   <section id="view-upload" hidden><div id="uploadHost"></div></section>
 
@@ -2827,6 +2829,203 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
   root.SLD_PIPELINE = { steps: steps, next: next, render: render };
 })(typeof window !== 'undefined' ? window : this);
 
+/* حساب جزئي: كل بند لوحده — أوضة واحدة / حمل وتيار / كابل وقاطع / بند كميات.
+   نفس محرّك الحساب ونفس المراجع المستخدمة في التصميم الكامل. */
+(function (root) {
+  var TR = 3.517;
+
+  function actList() {
+    var A = (root.SLD_DESIGN || {}).ACT || {};
+    return Object.keys(A).map(function (k) { return { id: k, a: A[k] }; });
+  }
+  function act(id) {
+    var A = (root.SLD_DESIGN || {}).ACT || {};
+    return A[id] || A.office || {};
+  }
+  function num(v, d) { v = parseFloat(v); return isFinite(v) ? v : d; }
+  function r1(v) { return Math.round(v * 10) / 10; }
+  function r2(v) { return Math.round(v * 100) / 100; }
+
+  function resolveCode() {
+    var C = root.SLD_CODES || {};
+    var list = C.CODES || [];
+    var sel = document.getElementById('globalCode');
+    var id = sel && sel.value;
+    for (var i = 0; i < list.length; i++) { if (list[i] && list[i].id === id) return list[i]; }
+    for (var j = 0; j < list.length; j++) { if (list[j] && list[j].id === 'iec') return list[j]; }
+    return list[0] || null;
+  }
+
+  function row(label, val, note) {
+    return '<div class="qres-row"><span>' + label + '</span><b><span class="ltr">' + val + '</span></b></div>' +
+      (note ? '<div class="sub">' + note + '</div>' : '');
+  }
+  function howto(ref, rule, ex) {
+    return '<details class="howto"><summary>إزاي اتحسب؟</summary>' +
+      '<div><b>المرجع:</b> ' + ref + '</div>' +
+      '<div><b>القاعدة:</b> ' + rule + '</div>' +
+      '<div><b>مثال من الشاشة:</b> <span class="ltr" dir="ltr">' + ex + '</span></div></details>';
+  }
+  function card(id, title, body) {
+    return '<div class="card" id="' + id + '"><div class="card-head"><h2>' + title + '</h2></div><div class="card-body">' + body + '</div></div>';
+  }
+  function field(label, input) {
+    return '<label class="pf"><span>' + label + '</span>' + input + '</label>';
+  }
+
+  function csv(name, rows) {
+    var text = rows.map(function (r) { return r.map(function (c) { return '"' + String(c).replace(/"/g, '""') + '"'; }).join(','); }).join('\r\n');
+    var blob = new Blob(['\ufeff' + text], { type: 'text/csv;charset=utf-8' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name + '.csv';
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  }
+
+  /* ---------- ١) أوضة واحدة ---------- */
+  function roomCalc() {
+    var A = num(document.getElementById('pRoomArea').value, 30);
+    var a = act(document.getElementById('pRoomAct').value);
+    var lightKw = A * (a.lightWm2 || 12) / 1000;
+    var sockets = Math.max(a.socketMin || 4, Math.round(A / (a.socketPerM2 || 12)));
+    var coolKw = A * (a.coolWm2 || 130) / 1000;
+    var det = Math.max(1, Math.ceil(A / (a.detPerM2 || 60)));
+    var cams = Math.max(1, Math.ceil(A / (a.camPerM2 || 80)));
+    document.getElementById('pRoomOut').innerHTML =
+      '<div class="qres">' +
+      row('مساحة الأوضة', A + ' m²') +
+      row('قدرة الإنارة', r1(lightKw) + ' kW', a.lux + ' lux — ' + (a.luxSrc || '')) +
+      row('عدد البرايز', sockets + '', a.socketSrc || '') +
+      row('حمل التكييف', r1(coolKw) + ' kW · ' + r1(coolKw / TR) + ' TR', a.coolWm2 + ' W/m²') +
+      row('كواشف', det + '', 'تغطية ' + (a.detPerM2 || 60) + ' م²/كاشف (NFPA 72)') +
+      row('كاميرات', cams + '', 'تغطية ' + (a.camPerM2 || 80) + ' م²/كاميرا') +
+      '</div>' +
+      howto('EN 12464-1 (lux) · ASHRAE 62.1/62.2 (تهوية) · NFPA 72 (كواشف) · تغطية الكاميرا ممارسة تصميم',
+        'الإنارة = W/m² × المساحة؛ البرايز = المساحة ÷ معدل النشاط؛ التكييف = W/m² × المساحة؛ الكواشف والكاميرات = المساحة ÷ التغطية',
+        A + ' m² × ' + a.lightWm2 + ' W/m² = ' + r1(lightKw) + ' kW | ' + A + ' / ' + a.socketPerM2 + ' = ' + sockets + ' sockets | ' + A + ' × ' + a.coolWm2 + ' W/m² = ' + r1(coolKw) + ' kW') +
+      '<div class="row-btns"><button class="btn" type="button" id="pRoomCsv">صدّر CSV</button>' +
+      '<button class="btn" type="button" data-goto="design">افتح التصميم الكامل</button></div>';
+    document.getElementById('pRoomCsv').onclick = function () {
+      csv('room-' + A + 'm2', [['البند', 'القيمة', 'الوحدة'],
+        ['المساحة', A, 'm2'], ['الإنارة', r1(lightKw), 'kW'], ['البرايز', sockets, 'no'],
+        ['التكييف', r1(coolKw), 'kW'], ['التكييف', r1(coolKw / TR), 'TR'],
+        ['كواشف', det, 'no'], ['كاميرات', cams, 'no']]);
+    };
+  }
+
+  /* ---------- ٢) حمل وتيار ---------- */
+  function loadCalc() {
+    var kw = num(document.getElementById('pKw').value, 50);
+    var pf = num(document.getElementById('pPf').value, 0.85);
+    var ph = document.getElementById('pPh').value === '1' ? 1 : 3;
+    var V = ph === 3 ? 400 : 230;
+    var kva = pf > 0 ? kw / pf : kw;
+    var amp = kva * 1000 / (ph === 3 ? Math.sqrt(3) * V : V);
+    document.getElementById('pLoadOut').innerHTML =
+      '<div class="qres">' +
+      row('القدرة الظاهرة', r1(kva) + ' kVA', 'kW ÷ PF') +
+      row('تيار التصميم Ib', r1(amp) + ' A', (ph === 3 ? '√3 × 400 V' : '230 V أحادي')) +
+      row('القاطع المقترح', (function () {
+        var c = resolveCode();
+        try { return (c && root.SLD_CALC) ? root.SLD_CALC.nextBreaker(c, amp) : '—'; } catch (e) { return '—'; }
+      })() + ' A', 'أصغر مقاس قياسي ≥ Ib') +
+      '</div>' +
+      howto('IEC 60364-5-52 / IEC 60947-2 — اختيار القاطع In ≥ Ib',
+        'kVA = kW ÷ PF؛ ثلاثي: I = kVA×1000 ÷ (√3×400)؛ أحادي: I = kVA×1000 ÷ 230',
+        kw + ' kW ÷ ' + pf + ' = ' + r1(kva) + ' kVA | ' + r1(kva) + '×1000 / (1.732×400) = ' + r1(amp) + ' A');
+  }
+
+  /* ---------- ٣) كابل وقاطع ---------- */
+  function cableCalc() {
+    var ib = num(document.getElementById('pCbAmp').value, 40);
+    var len = num(document.getElementById('pCbLen').value, 30);
+    var ins = document.getElementById('pCbIns').value;
+    var meth = document.getElementById('pCbMeth').value;
+    var code = resolveCode();
+    var out = document.getElementById('pCableOut');
+    if (!code) { out.innerHTML = '<p class="sub">ملف الكود غير محمّل.</p>'; return; }
+    var d = root.SLD_CALC.design({
+      code: code, ib: ib, phases: 3, pf: 0.85, lengthM: len,
+      insulation: ins, method: meth, tempC: 30, groupCount: 1, groupArr: 'bunched', vdLimitPct: 5
+    });
+    out.innerHTML =
+      '<div class="qres">' +
+      row('القاطع', d.breaker + ' A', 'In ≥ Ib = ' + r1(ib) + ' A') +
+      row('مقطع الكابل', d.cable, 'Iz = ' + r1(d.iz || 0) + ' A بعد معاملات الحرارة والتجميع') +
+      row('هبوط الجهد', r2(d.vdPct) + ' %', 'الحد 5% — الطول ' + len + ' m') +
+      row('الأرضي', d.ground + ' mm²', 'IEC 60364-5-54') +
+      row('الحالة', d.status === 'ok' ? 'سليم' : (d.status || '—'), d.note || '') +
+      '</div>' +
+      howto('IEC 60364-5-52 (B.52.2/52.4/52.3/52.5 للسعات، B.52.14 للحرارة، B.52.17 للتجميع) · IEC 60364-5-54 للأرضي',
+        'Ib ≤ In ≤ Iz؛ Iz = سعة الجدول × معامل الحرارة × معامل التجميع؛ هبوط الجهد = √3 × I × (R·cosφ + X·sinφ) × L',
+        'Ib ' + ib + ' A → In ' + d.breaker + ' A | ' + d.cable + ' | Vd = ' + r2(d.vdPct) + '% على ' + len + ' m');
+  }
+
+  /* ---------- ٤) بند كميات ---------- */
+  function boqCalc() {
+    var name = document.getElementById('pBoqName').value || '';
+    var qty = num(document.getElementById('pBoqQty').value, 1);
+    var unit = document.getElementById('pBoqUnit').value || 'عدد';
+    document.getElementById('pBoqOut').innerHTML =
+      '<div class="qres">' + row(name || 'بند بدون اسم', qty + ' ' + unit, 'سطر كميات واحد') + '</div>' +
+      '<div class="row-btns"><button class="btn" type="button" id="pBoqCsv">صدّر CSV</button></div>';
+    document.getElementById('pBoqCsv').onclick = function () {
+      csv('boq-line', [['البند', 'الكمية', 'الوحدة'], [name, qty, unit]]);
+    };
+  }
+
+  function render(host) {
+    var acts = actList().map(function (o) {
+      return '<option value="' + o.id + '">' + o.a.ar + '</option>';
+    }).join('');
+    host.innerHTML =
+      '<div class="card"><div class="card-head"><h2>حساب جزئي — بند واحد على حدة</h2></div><div class="card-body">' +
+      '<p class="sub">كل بند بيشتغل لوحده بنفس محرّك الحساب والمراجع اللي في التصميم الكامل. لو معاك بيانات جاهزة (مثلاً الأحمال محسوبة)، ابدأ من البند اللي ناقصك بس.</p></div></div>' +
+
+      card('pRoom', '١) أوضة واحدة (إنارة / برايز / تكييف / إنذار / كاميرات)',
+        '<div class="pform">' +
+        field('مساحة الأوضة (م²)', '<input id="pRoomArea" type="number" value="30" min="1" step="1">') +
+        field('نشاط المكان', '<select id="pRoomAct">' + acts + '</select>') +
+        '</div><div id="pRoomOut"></div>') +
+
+      card('pLoad', '٢) حمل وتيار',
+        '<div class="pform">' +
+        field('القدرة (kW)', '<input id="pKw" type="number" value="50" min="0" step="1">') +
+        field('معامل القدرة PF', '<input id="pPf" type="number" value="0.85" min="0.3" max="1" step="0.01">') +
+        field('الأطوار', '<select id="pPh"><option value="3">ثلاثي 400 V</option><option value="1">أحادي 230 V</option></select>') +
+        '</div><div id="pLoadOut"></div>') +
+
+      card('pCable', '٣) مقطع كابل وقاطع',
+        '<div class="pform">' +
+        field('تيار التصميم Ib (A)', '<input id="pCbAmp" type="number" value="40" min="1" step="1">') +
+        field('طول الكابل (m)', '<input id="pCbLen" type="number" value="30" min="1" step="1">') +
+        field('العزل', '<select id="pCbIns"><option value="pvc">PVC</option><option value="xlpe">XLPE</option></select>') +
+        field('طريقة التركيب', '<select id="pCbMeth"><option value="C">C — على حامل/جدار</option><option value="B1">B1 — في مواسير</option><option value="B2">B2 — في مواسير على جدار</option><option value="E">E — في الهواء</option></select>') +
+        '</div><div id="pCableOut"></div>') +
+
+      card('pBoq', '٤) بند كميات (BOQ)',
+        '<div class="pform">' +
+        field('وصف البند', '<input id="pBoqName" type="text" value="كابل 3×4 mm² + أرضي">') +
+        field('الكمية', '<input id="pBoqQty" type="number" value="100" min="0" step="1">') +
+        field('الوحدة', '<input id="pBoqUnit" type="text" value="متر">') +
+        '</div><div id="pBoqOut"></div>') +
+
+      '<p class="disclaimer">الحسابات تقديرية للتخطيط المبدئي؛ التصميم النهائي بمراجعة المهندس المسؤول وببرنامج معتمد.</p>';
+
+    var on = function (id, fn) {
+      var el = document.getElementById(id);
+      if (el) { el.addEventListener('input', fn); el.addEventListener('change', fn); }
+    };
+    on('pRoomArea', roomCalc); on('pRoomAct', roomCalc);
+    on('pKw', loadCalc); on('pPf', loadCalc); on('pPh', loadCalc);
+    on('pCbAmp', cableCalc); on('pCbLen', cableCalc); on('pCbIns', cableCalc); on('pCbMeth', cableCalc);
+    on('pBoqName', boqCalc); on('pBoqQty', boqCalc); on('pBoqUnit', boqCalc);
+    roomCalc(); loadCalc(); cableCalc(); boqCalc();
+  }
+
+  root.SLD_PARTIAL = { render: render, roomCalc: roomCalc, loadCalc: loadCalc, cableCalc: cableCalc, boqCalc: boqCalc };
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+
 /* مسار واحد: مدخلات المبنى → غرف → دوائر ولوحات → كابلات وقواطع → ملخص */
 (function (root) {
   function n(v, d) { var x = parseFloat(v); return isFinite(x) ? x : (d || 0); }
@@ -3955,6 +4154,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
       tabMech: 'ميكانيكا',
       tabDemand: 'تقدير الأحمال',
       tabProject: 'مشروع',
+      tabPartial: 'حساب جزئي',
       tabDesign: 'تصميم تلقائي',
       tabBoqMain: 'كميات BOQ',
       tabLowc: 'Low Current',
@@ -4108,6 +4308,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
       tabMech: 'Mechanical',
       tabDemand: 'Load estimate',
       tabProject: 'Project',
+      tabPartial: 'Partial calc',
       tabDesign: 'Auto design',
       tabBoq: 'BOQ',
       tabLowc: 'Low Current',
@@ -4367,7 +4568,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     document.getElementById('resetBtn').textContent = t('reset');
     document.getElementById('svgBtn').textContent = t('svg');
 
-    var topMap = { elec: 'tabElec', mech: 'tabMech', demand: 'tabDemand', project: 'tabProject', design: 'tabDesign', boqtab: 'tabBoqMain', takeoff: 'tabTakeoff', codes: 'tabCodes', guide: 'tabGuide' };
+    var topMap = { elec: 'tabElec', mech: 'tabMech', demand: 'tabDemand', project: 'tabProject', partial: 'tabPartial', design: 'tabDesign', boqtab: 'tabBoqMain', takeoff: 'tabTakeoff', codes: 'tabCodes', guide: 'tabGuide' };
     var tabs = document.querySelectorAll('.tabs:not(.subtabs) button');
     for (var i = 0; i < tabs.length; i++) {
       var k = tabs[i].getAttribute('data-tab');
@@ -4396,6 +4597,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     show('view-boqtab', tab === 'boqtab');
     show('view-design', tab === 'design');
     show('view-project', tab === 'project');
+    show('view-partial', tab === 'partial');
     show('view-upload', tab === 'takeoff');
     show('view-codes', tab === 'codes');
     show('view-guide', tab === 'guide');
@@ -5798,6 +6000,13 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
   }
 
   /* ---------------- full render ---------------- */
+  function renderPartial() {
+    var h = document.getElementById('partialHost');
+    if (!h) return;
+    try { if (window.SLD_PARTIAL) SLD_PARTIAL.render(h); else h.innerHTML = '<pre>ERR no module</pre>'; }
+    catch (e) { h.innerHTML = '<pre>ERR ' + (e && e.message) + '</pre>'; }
+  }
+
   function renderAll() {
     computed = C.compute(state);
     renderShell();
@@ -5810,6 +6019,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     renderBoqTab();
     renderDesign();
     renderProject();
+    renderPartial();
     renderUpload();
     renderLowc();
     renderCodes();
@@ -5854,6 +6064,7 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     if (tab === 'boqtab') renderBoqTab();
     if (tab === 'design') renderDesign();
     if (tab === 'project') renderProject();
+    if (tab === 'partial') renderPartial();
       if (tab === 'takeoff') { renderUpload(); renderBoq(); }
       if (tab === 'codes') renderCodes();
       if (tab === 'guide') renderGuide();
