@@ -5,7 +5,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="build" content="12231042">
+<meta name="build" content="12231046">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b2c47">
 <meta name="description" content="أداة MEP: حساب الأحمال والكابلات والقواطع، رسم Single Line Diagram، ميكانيكا (تكييف/سباكة/حريق)، أنظمة ضعيفة، وحصر وكميات.">
@@ -619,7 +619,6 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
   <button type="button" data-tab="lcdata" data-sec="elec"></button>
   <button type="button" data-tab="lcpa" data-sec="elec"></button>
   <button type="button" data-tab="demand" data-sec="elec"></button>
-  <button type="button" data-tab="takeoff" data-sec="elec"></button>
   <button type="button" data-tab="boqE" data-sec="elec"></button>
   <button type="button" data-tab="load" data-sec="mech"></button>
   <button type="button" data-tab="hvac" data-sec="mech"></button>
@@ -689,12 +688,12 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
   <section id="view-earth" hidden><div id="earthHost"></div></section>
   <section id="view-mech" hidden><div id="mechHost"></div></section>
   <section id="view-demand" hidden><div id="demandHost"></div></section>
+  <section id="view-upload" hidden><div id="uploadHost"></div></section>
   <section id="view-boqtab" hidden><div id="boqHost"></div></section>
   <section id="view-design" hidden><div id="designHost"></div></section>
   <section id="view-project" hidden><div id="projectHost"></div></section>
   <section id="view-partial" hidden><div id="partialHost"></div></section>
 
-  <section id="view-upload" hidden><div id="uploadHost"></div></section>
 
   <section id="view-boq" hidden><div id="boqHost"></div></section>
 
@@ -4544,8 +4543,26 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
       '<div><b>المرجع:</b> ' + C.paCov.src + ' · ' + C.paAmpMargin.src + ' · تغطية السماعة تقديرية وتتراجع مع كتالوج السماعة وارتفاع السقف</div>' +
       '</details>' +
       '<h3 style="margin:14px 0 6px;font-size:13px">كميات الصوتيات</h3>' + boqTable(paBoq) + csvBtn('paCsv', paBoq, 'الصوتيات') +
+      '<h3 style="margin:14px 0 6px;font-size:13px">تلفزيون MATV</h3>' + matvCard(state) +
       '<h3 style="margin:14px 0 6px;font-size:13px">كميات الأكسس</h3>' + (accBoq.length ? boqTable(accBoq) + csvBtn('acCsv', accBoq, 'الأكسس') : '<p class="sub">حدد عدد الأبواب فوق.</p>') +
       '</div></div>';
+  }
+
+  function matvCard(state) {
+    var L = root.SLD_LOWC, s = (state && state.lowc && state.lowc.matv) || null;
+    if (!L || !s) return '<p class="sub">موديول MATV مش محمّل.</p>';
+    var m;
+    try { m = L.results ? L.results(state) : null; } catch (e) { m = null; }
+    var out = n(s.outlets, 0), lvl = m && m.matv ? m.matv : null;
+    var rows = [
+      ['مخرج تلفزيون', 'عدد', out, 'من عدد المخارج المدخل'],
+      ['سبليتر 4 مخارج', 'عدد', Math.max(0, Math.ceil(out / 4)), out + ' ÷ 4'],
+      ['كابل محوري RG6', 'م', Math.ceil(out * (n(s.avgLen, 20))), out + ' مخرج × ' + n(s.avgLen, 20) + ' م']
+    ].filter(function (r) { return r[2] > 0; });
+    return '<div class="qres">' +
+      '<div class="qres-row"><span>مخارج</span><b><span class="ltr">' + out + '</span></b></div>' +
+      (lvl ? '<div class="qres-row"><span>مستوى الإشارة عند المخرج</span><b><span class="ltr">' + r1(lvl.level) + ' dBµV</span></b></div>' : '') +
+      '</div>' + (rows.length ? boqTable(rows) : '<p class="sub">حدد عدد المخارج من تبويب التيار الخفيف القديم.</p>');
   }
 
   function render(host, state, sys) {
@@ -4729,6 +4746,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
       if (!last.rooms.length) warn.push('مفيش بوليلاين مغلق بمساحة معقولة في الملف.');
       var noName = last.rooms.filter(function (r) { return !r.name; }).length;
       if (noName) warn.push(noName + ' غرفة من غير اسم — هتتسمى «غرفة N»، وتقدر تعدلها هنا.');
+      if (last.autoUnit && unitEl && unitEl.value === 'auto') { /* keep auto label */ }
       if (last.unit === 'auto') warn.push('الوحدة اتقدّرت تلقائيًا (' + last.unit + ') من أكبر بُعد في الرسمة = ' + r2(last.maxD) + ' — لو غلط اختار الوحدة الصح من فوق.');
 
       out.innerHTML =
@@ -6529,7 +6547,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
   var sub = 'quick';
   var SECTIONS = {
     general: ['project', 'partial', 'design', 'boqtab', 'docs', 'codes', 'guide'],
-    elec: ['lighting', 'sockets', 'cables', 'panels', 'earthing', 'sld', 'lowc', 'lcfa', 'lccctv', 'lcdata', 'lcpa', 'demand', 'takeoff', 'boqE'],
+    elec: ['lighting', 'sockets', 'cables', 'panels', 'earthing', 'sld', 'lowc', 'lcfa', 'lccctv', 'lcdata', 'lcpa', 'demand', 'boqE'],
     mech: ['load', 'hvac', 'plumb', 'air', 'units', 'fire', 'boqM']
   };
   var ELEC_SUB = { cables: 'quick', panels: 'panels', sld: 'sld', lowc: 'lowc', lcfa: 'lcfa', lccctv: 'lccctv', lcdata: 'lcdata', lcpa: 'lcpa' };
@@ -6676,7 +6694,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
     show('view-sld', isElec && sub === 'sld');
     show('view-lowc', isElec && sub === 'lowc');
     show('view-lcsys', !!LC_SYS[tab]);
-    show('view-boq', (isElec && sub === 'boq') || tab === 'takeoff');
+    show('view-boq', isElec && sub === 'boq');
     show('view-mech', !!MECH_TAB[tab]);
     show('view-light', tab === 'lighting');
     show('view-sockets', tab === 'sockets');
@@ -6687,7 +6705,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
     show('view-project', tab === 'project');
     show('view-partial', tab === 'partial');
     show('view-docs', tab === 'docs');
-    show('view-upload', tab === 'takeoff');
+    show('view-upload', tab === 'boqE');
     show('view-codes', tab === 'codes');
     show('view-guide', tab === 'guide');
 
@@ -6828,6 +6846,8 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
 
   function renderLowc() {
     renderLcRooms();
+    var lh = document.getElementById('lowcHost');
+    if (lh) lh.innerHTML = '';
     var s = state.lowc;
     var chip = function (id, label) { return '<button class="chip' + (s.tab === id ? ' on' : '') + '" data-lc="' + id + '" type="button">' + esc(label) + '</button>'; };
     var F = '';
@@ -8211,7 +8231,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
       if (!b) return;
       state.section = b.getAttribute('data-sec');
       save();
-      var list = { general: ['project', 'partial', 'design', 'boqtab', 'docs', 'codes', 'guide'], elec: ['lighting', 'sockets', 'cables', 'panels', 'earthing', 'sld', 'lowc', 'lcfa', 'lccctv', 'lcdata', 'lcpa', 'demand', 'takeoff', 'boqE'], mech: ['load', 'hvac', 'plumb', 'air', 'units', 'fire', 'boqM'] }[state.section];
+      var list = { general: ['project', 'partial', 'design', 'boqtab', 'docs', 'codes', 'guide'], elec: ['lighting', 'sockets', 'cables', 'panels', 'earthing', 'sld', 'lowc', 'lcfa', 'lccctv', 'lcdata', 'lcpa', 'demand', 'boqE'], mech: ['load', 'hvac', 'plumb', 'air', 'units', 'fire', 'boqM'] }[state.section];
       if (list.indexOf(tab) < 0) tab = list[0];
       renderAll();
     });
@@ -8229,7 +8249,7 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
     if (tab === 'partial') renderPartial();
     if (tab === 'docs') renderDocs();
     renderSystems();
-      if (tab === 'takeoff') { renderUpload(); renderBoq(); }
+      if (tab === 'boqE') { renderUpload(); renderBoq(); }
       if (tab === 'codes') renderCodes();
       if (tab === 'guide') renderGuide();
       } catch (e1) {
@@ -8356,9 +8376,9 @@ td.note{font-size:11px;color:#5b6675;line-height:1.5}
     try { q = new URLSearchParams(location.search); } catch (e) { q = null; }
     if (q && q.get('tab')) tab = q.get('tab');
     if (q && q.get('sub')) sub = q.get('sub');
-    var legacy = { quick: 'cables', panels: 'panels', data: 'panels', results: 'panels', sld: 'sld', lowc: 'lowc', boq: 'boqE', elec: 'cables', mech: 'load' };
+    var legacy = { quick: 'cables', panels: 'panels', data: 'panels', results: 'panels', sld: 'sld', lowc: 'lowc', boq: 'boqE', elec: 'cables', mech: 'load', takeoff: 'boqE' };
     if (legacy[tab]) tab = legacy[tab];
-    if (tab === 'upload') tab = 'takeoff';
+    if (tab === 'upload') tab = 'boqE';
     if (q && q.get('mech') && state.mech) state.mech.tab = q.get('mech');
     lang = (q && q.get('lang')) || state.lang || 'ar';
     state.lang = lang;
