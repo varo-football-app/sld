@@ -3476,52 +3476,122 @@ a.lurl { direction: ltr; unicode-bidi: isolate; display: inline-block; max-width
     document.body.appendChild(a); a.click(); document.body.removeChild(a);
   }
 
-  /* ---------- إنارة ---------- */
+  /* ---------- إنارة: النشاط يحدد lux، والوحدة من الكتالوج ---------- */
+  var LUX = [
+    ['office', 'مكاتب', 500], ['meeting', 'قاعات اجتماعات', 500], ['corridor', 'طرقات وممرات', 100],
+    ['reception', 'استقبال', 300], ['store', 'مخازن', 100], ['garage', 'جراج', 75],
+    ['lab', 'معامل', 500], ['restaurant', 'مطاعم', 200], ['retail', 'محلات', 300],
+    ['residential', 'سكني (معيشة)', 200], ['kitchen', 'مطابخ', 500], ['mosque', 'مساجد', 150],
+    ['hospital', 'مستشفيات (عام)', 300], ['factory', 'مصانع (دقيق)', 300], ['classroom', 'فصول', 300]
+  ];
+  var FIX_DEFAULT = [
+    { id: 'panel60', name: 'LED panel 600×600', lm: 3600, w: 36, uf: 0.60, mf: 0.80 },
+    { id: 'panel30', name: 'LED panel 300×600', lm: 1800, w: 18, uf: 0.55, mf: 0.80 },
+    { id: 'spot', name: 'سبوت LED', lm: 1200, w: 12, uf: 0.45, mf: 0.80 },
+    { id: 'flood', name: 'كشاف LED', lm: 8000, w: 70, uf: 0.70, mf: 0.80 },
+    { id: 'strip', name: 'ستريب/خطي', lm: 2400, w: 24, uf: 0.55, mf: 0.80 },
+    { id: 'down', name: 'داون لايت', lm: 2000, w: 20, uf: 0.50, mf: 0.80 }
+  ];
+  function cat() {
+    try { var v = JSON.parse(localStorage.getItem('sldFixtureCat') || 'null'); if (v && v.length) return v; } catch (e) {}
+    return FIX_DEFAULT.slice();
+  }
+  function saveCat(list) { try { localStorage.setItem('sldFixtureCat', JSON.stringify(list)); } catch (e) {} }
+
   function lighting(host) {
+    var fixtures = cat();
+    var acts = LUX.map(function (a) { return '<option value="' + a[0] + '">' + esc(a[1]) + ' — ' + a[2] + ' lux</option>'; }).join('');
+    var fixOpts = fixtures.map(function (f, i) { return '<option value="' + i + '">' + esc(f.name) + ' — ' + f.lm + ' lm / ' + f.w + ' W</option>'; }).join('');
     host.innerHTML =
-      '<div class="card"><div class="card-head"><h2>الإنارة — عدد الوحدات والقدرة</h2></div><div class="card-body">' +
+      '<div class="card"><div class="card-head"><h2>الإنارة — النشاط يحدد lux، والوحدة من الكتالوج</h2></div><div class="card-body">' +
       '<div class="pform">' +
       '<label class="pf"><span>المساحة (م²)</span><input id="ltA" type="number" value="120" min="1"></label>' +
-      '<label class="pf"><span>نشاط المكان</span><select id="ltAct">' + actOpts('office') + '</select></label>' +
-      '<label class="pf"><span>لومن للوحدة (lm)</span><input id="ltLm" type="number" value="3600" min="100" step="100"></label>' +
-      '<label class="pf"><span>قدرة الوحدة (W)</span><input id="ltW" type="number" value="36" min="1"></label>' +
-      '<label class="pf"><span>معامل الاستخدام UF</span><input id="ltUf" type="number" value="0.6" min="0.2" max="1" step="0.05"></label>' +
-      '<label class="pf"><span>معامل الصيانة MF</span><input id="ltMf" type="number" value="0.8" min="0.4" max="1" step="0.05"></label>' +
-      '</div><div id="ltOut"></div></div></div>' +
-      '<p class="disclaimer">الحساب بطريقة اللومن (Lumen method) للتقدير؛ التوزيع النهائي ببرنامج إضاءة (DIALux) ومعاملات المكان الفعلية.</p>';
+      '<label class="pf"><span>النشاط (يحدد lux من EN 12464-1)</span><select id="ltAct">' + acts + '</select></label>' +
+      '<label class="pf"><span>وحدة الإضاءة (من الكتالوج)</span><select id="ltFix">' + fixOpts + '</select></label>' +
+      '<label class="pf"><span>lux (تعديل يدوي — اختياري)</span><input id="ltLux" type="number" value="500" min="10" step="10"></label>' +
+      '<label class="pf"><span>UF (معامل استخدام)</span><input id="ltUf" type="number" value="0.6" min="0.2" max="1" step="0.05"></label>' +
+      '<label class="pf"><span>MF (معامل صيانة)</span><input id="ltMf" type="number" value="0.8" min="0.4" max="1" step="0.05"></label>' +
+      '</div><div id="ltOut"></div>' +
+      '<details class="howto" style="margin-top:10px"><summary>الكتالوج — إضافة/تعديل وحدة</summary>' +
+      '<div class="pform" style="margin-top:6px">' +
+      '<label class="pf"><span>اسم الوحدة</span><input id="cfName" value=""></label>' +
+      '<label class="pf"><span>لومن (lm)</span><input id="cfLm" type="number" value="3000" min="50"></label>' +
+      '<label class="pf"><span>القدرة (W)</span><input id="cfW" type="number" value="30" min="1"></label>' +
+      '<label class="pf"><span>UF</span><input id="cfUf" type="number" value="0.6" min="0.2" max="1" step="0.05"></label>' +
+      '<label class="pf"><span>MF</span><input id="cfMf" type="number" value="0.8" min="0.4" max="1" step="0.05"></label>' +
+      '</div><div class="row-btns"><button class="btn primary" type="button" id="cfAdd">أضف للكتالوج</button>' +
+      '<button class="btn" type="button" id="cfReset">رجّع الكتالوج الافتراضي</button></div>' +
+      '<div class="sub" id="cfList" style="margin-top:6px"></div></details>' +
+      '</div></div>' +
+      '<p class="disclaimer">lux من EN 12464-1 لكل نشاط؛ اللومن/القدرة من الكتالوج اللي بتعدّله. الحساب بقانون اللومن للتقدير، والتوزيع النهائي ببرنامج إضاءة.</p>';
+
+    function curLux() {
+      var a = document.getElementById('ltAct').value;
+      for (var i = 0; i < LUX.length; i++) if (LUX[i][0] === a) return LUX[i][2];
+      return 300;
+    }
+    function syncFix() {
+      var f = fixtures[+document.getElementById('ltFix').value] || fixtures[0];
+      document.getElementById('ltUf').value = f.uf;
+      document.getElementById('ltMf').value = f.mf;
+    }
     function calc() {
       var A = num(document.getElementById('ltA').value, 120);
-      var a = act(document.getElementById('ltAct').value);
-      var E = a.lux || 300;
-      var lm = num(document.getElementById('ltLm').value, 3600);
-      var w = num(document.getElementById('ltW').value, 36);
-      var uf = num(document.getElementById('ltUf').value, 0.6);
-      var mf = num(document.getElementById('ltMf').value, 0.8);
-      var N = Math.ceil((E * A) / Math.max(1, lm * uf * mf));
-      var kw = N * w / 1000;
-      var wm2 = A > 0 ? (N * w) / A : 0;
+      var E = num(document.getElementById('ltLux').value, 300);
+      var f = fixtures[+document.getElementById('ltFix').value] || fixtures[0];
+      var uf = num(document.getElementById('ltUf').value, f.uf);
+      var mf = num(document.getElementById('ltMf').value, f.mf);
+      var N = Math.ceil((E * A) / Math.max(1, f.lm * uf * mf));
+      var kw = N * f.w / 1000;
+      var wm2 = A > 0 ? (N * f.w) / A : 0;
       document.getElementById('ltOut').innerHTML =
         '<div class="qres">' +
-        row('شدة الإضاءة المطلوبة', E + ' lux', a.luxSrc || '') +
-        row('عدد الوحدات', N + ' وحدة', 'تقريب لأعلى') +
+        row('lux المطلوب', E + ' lux', 'من النشاط (EN 12464-1) — قابل للتعديل') +
+        row('الوحدة', esc(f.name), f.lm + ' lm · ' + f.w + ' W') +
+        row('عدد الوحدات', N + ' وحدة', '<span class="ltr" dir="ltr">N = (E × A) / (Φ × UF × MF)</span>') +
         row('القدرة الكلية', r2(kw) + ' kW', 'عدد × قدرة الوحدة') +
         row('الكثافة', r1(wm2) + ' W/m²', 'للمقارنة مع جداول الكثافة') +
         row('الدوائر', Math.max(1, Math.ceil(N / 12)) + ' دائرة', 'حتى 12 وحدة/دائرة (ممارسة)') +
         '</div>' +
-        howto('EN 12464-1 (شدة الإضاءة لكل نشاط) · طريقة اللومن IEC/CIE',
+        howto('EN 12464-1 (lux لكل نشاط) · بيانات الوحدة من الكتالوج · طريقة اللومن CIE',
           'N = (E × A) ÷ (Φ × UF × MF)؛ القدرة = N × W؛ الكثافة = القدرة ÷ المساحة',
-          '(' + E + ' × ' + A + ') / (' + lm + ' × ' + uf + ' × ' + mf + ') = ' + N + ' units | ' + N + ' × ' + w + ' W = ' + r2(kw) + ' kW') +
+          '(' + E + ' × ' + A + ') / (' + f.lm + ' × ' + uf + ' × ' + mf + ') = ' + N + ' units | ' + N + ' × ' + f.w + ' W = ' + r2(kw) + ' kW') +
         '<div class="row-btns"><button class="btn" type="button" id="ltCsv">صدّر CSV</button></div>';
       document.getElementById('ltCsv').onclick = function () {
         csv('lighting', [['البند', 'القيمة', 'الوحدة'], ['المساحة', A, 'm2'], ['lux', E, 'lux'],
+          ['الوحدة', f.name, ''], ['لومن', f.lm, 'lm'], ['قدرة الوحدة', f.w, 'W'],
           ['عدد الوحدات', N, 'no'], ['القدرة', r2(kw), 'kW'], ['الكثافة', r1(wm2), 'W/m2']]);
       };
     }
-    ['ltA', 'ltAct', 'ltLm', 'ltW', 'ltUf', 'ltMf'].forEach(function (id) {
-      var el = document.getElementById(id);
-      el.addEventListener('input', calc); el.addEventListener('change', calc);
+    function refreshCatList() {
+      document.getElementById('cfList').innerHTML = fixtures.map(function (f) {
+        return '• ' + esc(f.name) + ' — ' + f.lm + ' lm / ' + f.w + ' W (UF ' + f.uf + ', MF ' + f.mf + ')';
+      }).join('<br>');
+    }
+    document.getElementById('ltAct').addEventListener('change', function () {
+      document.getElementById('ltLux').value = curLux(); calc();
     });
-    calc();
+    document.getElementById('ltFix').addEventListener('change', function () { syncFix(); calc(); });
+    ['ltA', 'ltLux', 'ltUf', 'ltMf'].forEach(function (id) {
+      document.getElementById(id).addEventListener('input', calc);
+    });
+    document.getElementById('cfAdd').addEventListener('click', function () {
+      var nm = document.getElementById('cfName').value || 'وحدة';
+      fixtures.push({
+        id: 'c' + Date.now(), name: nm,
+        lm: num(document.getElementById('cfLm').value, 3000),
+        w: num(document.getElementById('cfW').value, 30),
+        uf: num(document.getElementById('cfUf').value, 0.6),
+        mf: num(document.getElementById('cfMf').value, 0.8)
+      });
+      saveCat(fixtures);
+      lighting(host);
+    });
+    document.getElementById('cfReset').addEventListener('click', function () {
+      fixtures = FIX_DEFAULT.slice(); saveCat(fixtures); lighting(host);
+    });
+    document.getElementById('ltLux').value = curLux();
+    syncFix(); refreshCatList(); calc();
   }
 
   /* ---------- برايز ---------- */
